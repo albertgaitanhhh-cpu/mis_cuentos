@@ -24,6 +24,7 @@ aside>*{flex:none}
 aside h4{margin:8px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
 aside select{width:100%}
 .row{display:flex;gap:8px}.row>*{flex:1}
+#search input{flex:1;min-width:0;width:100%}#search button{flex:0 0 52px}
 #shade{position:fixed;inset:0;z-index:10;background:#0006}
 #stop{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;box-shadow:0 3px 12px #0005}
 body.locked{overflow:hidden}
@@ -104,6 +105,10 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 <aside id="menu" aria-label="Menú">
   <button class="close">✕ Cerrar</button>
   <button id="goHome">📚 Biblioteca</button>
+  <form id="search" role="search" class="row">
+    <input id="q" type="search" placeholder="Buscar…" aria-label="Buscar por título, texto o etiqueta" enterkeyhint="search">
+    <button aria-label="Buscar">🔍</button>
+  </form>
   <button id="new" class="primary">+ Nuevo cuento</button>
   <button id="goGallery">🖼 Galería</button>
   <button id="export">Exportar copia</button>
@@ -124,7 +129,7 @@ const LANGS = {
   pt:{name:'Português',voice:'pt-BR'}
 };
 const CODES = Object.keys(LANGS);
-const TYPES = ['Cuento','Relato'];
+const TYPES = ['Cuento','Relato','Otro'];
 const app = document.getElementById('app');
 
 /* ---------- preferencias ---------- */
@@ -278,20 +283,28 @@ function picker(text,multiple,done){
 }
 
 /* ---------- biblioteca ---------- */
-const filters = {q:'',lang:'',type:''};
+const filters = {q:'',type:''};
+const ORDERS = {
+  new:['Fecha: más nuevos',(a,b)=>b.createdAt-a.createdAt],
+  old:['Fecha: más antiguos',(a,b)=>a.createdAt-b.createdAt],
+  az: ['Título: A → Z',(a,b)=>titleOf(a,'es').localeCompare(titleOf(b,'es'),'es',{numeric:true})],
+  za: ['Título: Z → A',(a,b)=>titleOf(b,'es').localeCompare(titleOf(a,'es'),'es',{numeric:true})]
+};
 async function showLibrary(token){
-  const all = (await getAll()).sort((a,b)=>b.updatedAt-a.updatedAt);
+  const all = await getAll();
   if(token!==renderToken) return;
+  let order = pref.get('order','new');
+  if(!ORDERS[order]) order = 'new';
   const grid = el('div',{className:'grid'});
   const count = el('p',{className:'muted'});
   function paint(){
     const q = norm(filters.q.trim());
     const list = all.filter(s =>
       (!filters.type || s.type===filters.type) &&
-      (!filters.lang || hasLang(s,filters.lang)) &&
       (!q || norm([...Object.values(s.titles),...s.blocks.flatMap(b=>Object.values(b.t||{})),s.tags].join(' ')).includes(q)));
+    list.sort(ORDERS[order][1]);
     grid.replaceChildren(...list.map(s=>{
-      const title = titleOf(s,filters.lang||'es');
+      const title = titleOf(s,'es');
       const pars = s.blocks.filter(b=>b.type==='p' && Object.values(b.t).some(v=>v.trim()));
       const chips = el('div',{});
       for(const c of CODES){
@@ -306,7 +319,7 @@ async function showLibrary(token){
           el('div',{className:'cardcover'}, s.cover ? el('img',{src:s.cover,alt:''}) : '📖'),
           el('div',{className:'cardinfo'},
             el('h3',{textContent:title}),
-            el('div',{className:'muted',textContent:s.type+(s.tags?' · '+s.tags:'')}),
+            el('div',{className:'muted',textContent:[s.type,new Date(s.createdAt).toLocaleDateString('es',{day:'numeric',month:'short',year:'numeric'}),s.tags].filter(Boolean).join(' · ')}),
             chips,
             el('div',{className:'progress'},
               el('div',{className:'muted',textContent: read>=98?'✓ Leído':read?`Leído ${read}%`:'Sin empezar'}),
@@ -324,10 +337,10 @@ async function showLibrary(token){
   }
   app.replaceChildren(
     el('div',{className:'bar'},
-      el('input',{className:'grow',type:'search',placeholder:'Buscar por título, texto o etiqueta…',
-        value:filters.q,oninput:e=>{filters.q=e.target.value;paint()}}),
-      select([['','Todos los idiomas'],...CODES.map(c=>[c,LANGS[c].name])],filters.lang,v=>{filters.lang=v;paint()}),
-      select([['','Cuentos y relatos'],...TYPES.map(t=>[t,t+'s'])],filters.type,v=>{filters.type=v;paint()})),
+      select([['','Todos los tipos'],...TYPES.map(t=>[t,t+'s'])],filters.type,v=>{filters.type=v;paint()}),
+      select(Object.entries(ORDERS).map(([k,o])=>[k,o[0]]),order,v=>{order=v;pref.set('order',v);paint()})),
+    filters.q ? el('div',{className:'bar'},
+      el('button',{textContent:`🔍 «${filters.q}»  ✕`,ariaLabel:'Quitar búsqueda',onclick:()=>{filters.q='';$('q').value='';render()}})) : '',
     count, grid);
   paint();
 }
@@ -605,7 +618,6 @@ async function showEditor(id,token){
         onclick:()=>{flush();lang=c;pref.set('editLang',c);paint();closePanels()}})),
       others.length ? select([['','Sin texto de referencia'],...others.map(c=>[c,'Ver referencia: '+LANGS[c].name])],
         ref,c=>{ref=c;redraw();closePanels()}) : null,
-      heading('Tipo'), select(TYPES.map(t=>[t,t]),s.type,t=>{s.type=t;changed()}),
       heading('Tamaño de letra'),
       el('div',{className:'row'},
         el('button',{textContent:'A−',onclick:()=>resize(-1)}),
@@ -632,6 +644,7 @@ async function showEditor(id,token){
       el('input',{className:'title',placeholder:'Título en '+LANGS[lang].name,value:s.titles[lang]||'',lang,
         oninput:e=>{s.titles[lang]=e.target.value;changed()}}),
       el('div',{className:'bar'},
+        el('label',{},'Tipo ',select(TYPES.map(t=>[t,t]),s.type,t=>{s.type=t;changed()})),
         el('input',{className:'grow',placeholder:'Etiquetas (infancia, misterio…)',value:s.tags,
           oninput:e=>{s.tags=e.target.value;changed()}})),
       count, list);
@@ -878,6 +891,11 @@ $('menu').addEventListener('click',e=>{ if(e.target.closest('button')) closePane
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePanels() });
 $('stop').onclick = stopSpeaking;
 $('goHome').onclick = ()=> go('');
+$('search').onsubmit = e=>{
+  e.preventDefault();
+  filters.q = $('q').value.trim(); filters.type = '';
+  closePanels(); $('q').blur(); go('');
+};
 $('goGallery').onclick = ()=> go('galeria');
 document.getElementById('home').onclick = ()=> go('');
 document.getElementById('new').onclick = ()=> go('editar',newId());
