@@ -34,9 +34,16 @@ button.primary,button.on{background:var(--acc);border-color:var(--acc);color:var
 button.danger{color:var(--acc)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
 .grow{flex:1;min-width:180px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:left;display:block;width:100%}
-.card h3{font:600 19px Georgia,serif;margin:0 0 4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:12px}
+.card{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex}
+.card:hover{border-color:var(--acc)}
+.card .open{display:flex;flex:1;min-width:0;gap:14px;text-align:left;border:0;border-radius:0;background:none;padding:0;align-items:stretch}
+.cardcover{flex:0 0 112px;min-height:160px;position:relative;background:var(--line);display:flex;align-items:center;justify-content:center;font-size:34px}
+.cardinfo{flex:1;min-width:0;display:flex;flex-direction:column;padding:12px 52px 12px 0;overflow-wrap:anywhere}
+.card h3{font:600 19px/1.3 Georgia,serif;margin:0 0 2px}
+.card .del{position:absolute;top:6px;right:6px;min-width:44px;padding:4px;border:0;background:transparent}
+.progress{margin-top:auto;padding-top:10px}
+.track{height:7px;border-radius:99px;background:var(--line);overflow:hidden}.track i{display:block;height:100%;background:var(--acc)}
 .muted{color:var(--soft);font-size:14px}
 .chip{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:8px 4px 0 0}
 .chip.off{opacity:.35;border-style:dashed}
@@ -53,7 +60,7 @@ button.danger{color:var(--acc)}
 .tap .pair.open>:nth-child(2){display:block;font-family:system-ui,sans-serif;font-size:.9em;border-left:3px solid var(--acc);padding-left:12px;color:var(--soft)}
 .tap .pair.open h2:nth-child(2){font-size:1.1em}
 .sheet img{display:block;max-width:100%;max-height:70vh;height:auto;margin:0 auto 1em;border-radius:8px}
-.card img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;margin-bottom:10px}
+.cardcover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cover{margin-bottom:12px}.cover img{display:block;max-width:100%;max-height:260px;border-radius:12px;margin-bottom:8px}
 .cover .row>*{flex:0 0 auto}
 .block{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
@@ -240,13 +247,31 @@ async function showLibrary(token){
       (!filters.lang || hasLang(s,filters.lang)) &&
       (!q || norm([...Object.values(s.titles),...s.blocks.flatMap(b=>Object.values(b.t||{})),s.tags].join(' ')).includes(q)));
     grid.replaceChildren(...list.map(s=>{
-      const card = el('button',{className:'card',onclick:()=>go('leer',s.id)},
-        s.cover ? el('img',{src:s.cover,alt:''}) : '',
-        el('h3',{textContent:titleOf(s,filters.lang||'es')}),
-        el('div',{className:'muted',textContent:s.type+(s.tags?' · '+s.tags:'')}));
-      for(const c of CODES) card.append(el('span',{
-        className:'chip'+(hasLang(s,c)?'':' off'),textContent:LANGS[c].name}));
-      return card;
+      const title = titleOf(s,filters.lang||'es');
+      const pars = s.blocks.filter(b=>b.type==='p' && Object.values(b.t).some(v=>v.trim()));
+      const chips = el('div',{});
+      for(const c of CODES){
+        const done = pars.filter(b=>b.t[c]?.trim()).length;
+        const partial = done && done<pars.length ? ` ${Math.round(done/pars.length*100)}%` : '';
+        chips.append(el('span',{className:'chip'+(hasLang(s,c)?'':' off'),textContent:LANGS[c].name+partial}));
+      }
+      const read = Math.round(progressOf(s.id)*100);
+      const bar = el('i'); bar.style.width = read+'%';
+      return el('article',{className:'card'},
+        el('button',{className:'open',onclick:()=>go('leer',s.id)},
+          el('div',{className:'cardcover'}, s.cover ? el('img',{src:s.cover,alt:''}) : '📖'),
+          el('div',{className:'cardinfo'},
+            el('h3',{textContent:title}),
+            el('div',{className:'muted',textContent:s.type+(s.tags?' · '+s.tags:'')}),
+            chips,
+            el('div',{className:'progress'},
+              el('div',{className:'muted',textContent: read>=98?'✓ Leído':read?`Leído ${read}%`:'Sin empezar'}),
+              el('div',{className:'track'},bar)))),
+        el('button',{className:'del',textContent:'🗑',ariaLabel:'Eliminar «'+title+'»',title:'Eliminar',onclick:async()=>{
+          if(!confirm(`¿Eliminar «${title}» en TODOS sus idiomas? No se puede deshacer.`)) return;
+          await remove(s.id); forgetProgress(s.id);
+          all.splice(all.indexOf(s),1); paint();
+        }}));
     }));
     count.textContent = !all.length ? '' : `${list.length} de ${all.length} textos`;
     if(!list.length) grid.replaceChildren(el('div',{className:'empty',textContent: all.length
@@ -261,6 +286,32 @@ async function showLibrary(token){
       select([['','Cuentos y relatos'],...TYPES.map(t=>[t,t+'s'])],filters.type,v=>{filters.type=v;paint()})),
     count, grid);
   paint();
+}
+
+/* ---------- avance de lectura ---------- */
+const progressOf = id => Math.min(1,Number(pref.get('read.'+id,'0'))||0);
+const forgetProgress = id => { try{ localStorage.removeItem('cuentos.read.'+id) }catch{} };
+let reading = null;
+function saveProgress(){
+  const sheet = app.querySelector('.sheet');
+  if(!reading || !sheet || document.querySelector('dialog[open]')) return;
+  const r = sheet.getBoundingClientRect();
+  const p = (innerHeight-r.top)/r.height;
+  pref.set('read.'+reading,Math.max(0,Math.min(1,p)).toFixed(3));
+}
+window.addEventListener('scroll',saveProgress,{passive:true});
+/* vuelve a donde se quedó; si el texto cabe entero en la pantalla, cuenta como leído */
+function resume(id){
+  const sheet = app.querySelector('.sheet'); if(!sheet) return;
+  const images = [...sheet.querySelectorAll('img')].map(i=>i.decode().catch(()=>{}));
+  Promise.all(images).then(()=>{
+    if(!sheet.isConnected) return;
+    const r = sheet.getBoundingClientRect(), p = progressOf(id);
+    if(p>0 && p<0.98) scrollTo(0,Math.max(0,r.top+scrollY+p*r.height-innerHeight));
+    else scrollTo(0,0);
+    reading = id;
+    if(sheet.getBoundingClientRect().bottom<=innerHeight) saveProgress();
+  });
 }
 
 /* ---------- lectura ---------- */
@@ -323,6 +374,7 @@ async function showReader(id,token){
     });
   }
   paint();
+  resume(id);
 }
 function resize(d){
   const n = Math.min(32,Math.max(15,Number(pref.get('size','19'))+d*2));
@@ -519,7 +571,7 @@ async function showEditor(id,token){
       el('button',{className:'danger',textContent:'Eliminar',onclick:async()=>{
         if(!confirm('¿Eliminar este texto en TODOS sus idiomas?')) return;
         clearTimeout(timer); dirty=false; draft=null;
-        await saving; await remove(s.id); closePanels(); go('');
+        await saving; await remove(s.id); forgetProgress(s.id); closePanels(); go('');
       }}));
     app.replaceChildren(
       el('div',{className:'bar'},
@@ -725,6 +777,7 @@ function go(view,id){
 }
 async function render(){
   const token = ++renderToken;
+  reading = null;
   stopSpeaking(); closePanels(); document.querySelectorAll('dialog').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
   await flush(); await saving;
   if(token!==renderToken) return;
