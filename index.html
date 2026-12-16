@@ -52,7 +52,7 @@ button.danger{color:var(--acc)}
 .sheet{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
 .sheet h2{font:600 1.5em/1.25 Georgia,serif;margin:0 0 14px}
 .read{font:var(--size)/1.75 Georgia,serif}
-.read{overflow-wrap:anywhere}.read p{white-space:pre-wrap;margin:0 0 1em}
+.read{overflow-wrap:anywhere}.read p{white-space:pre-line;text-align:justify;hyphens:none;-webkit-hyphens:none;margin:0 0 1em}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:1px dashed var(--line);margin-bottom:1em}
 @media(max-width:700px){.pair{grid-template-columns:1fr;gap:0}.pair>:nth-child(2){color:var(--soft)}}
 .tap .pair{grid-template-columns:1fr;gap:0;border:0;margin-bottom:0;cursor:pointer}
@@ -84,6 +84,9 @@ dialog.viewer[open]{display:flex;flex-direction:column;width:100vw;height:100vh;
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
 .gallery button{padding:0;aspect-ratio:1;overflow:hidden}
 .gallery img{width:100%;height:100%;object-fit:cover;display:block}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 14px}
+.swatches button{height:52px;border:3px solid var(--line)}.swatches button.on{border-color:var(--ink)}
+.custom{display:flex;gap:10px;align-items:center;margin-bottom:14px}.custom input{width:70px;padding:3px}
 textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 .ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
 .insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
@@ -105,7 +108,8 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
   <button id="goGallery">🖼 Galería</button>
   <button id="export">Exportar copia</button>
   <button id="import">Importar copia</button>
-  <button id="theme">🌓 Cambiar tema</button>
+  <button id="theme">🌓 Claro / oscuro</button>
+  <button id="colors">🎨 Colores</button>
   <input type="file" id="file" accept=".json,application/json" hidden>
 </aside>
 <aside id="tools" aria-label="Herramientas"></aside>
@@ -128,6 +132,43 @@ const pref = {
   get(k,d){ try{ return localStorage.getItem('cuentos.'+k) ?? d }catch{ return d } },
   set(k,v){ try{ localStorage.setItem('cuentos.'+k,v) }catch{} }
 };
+
+/* ---------- colores ---------- */
+const PALETTE = [['Terracota',''],['Azul','#24598f'],['Verde','#2f6b4a'],['Morado','#66438c'],
+  ['Rosa','#a83262'],['Turquesa','#12696f'],['Café','#75512f'],['Gris','#4b5563']];
+const lum = hex => [1,3,5].reduce((t,i,n)=>t+parseInt(hex.slice(i,i+2),16)/255*[0.2126,0.7152,0.0722][n],0);
+const mix = (a,b,k) => '#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-k)+parseInt(b.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join('');
+function applyColor(){
+  const hex = pref.get('color',''), root = document.documentElement, st = root.style;
+  const dark = root.dataset.theme==='dark';
+  const vars = ['--acc','--accink','--bg','--card','--line'];
+  if(!/^#[0-9a-f]{6}$/i.test(hex)) vars.forEach(v=>st.removeProperty(v));
+  else{
+    let acc = hex;                      /* se ajusta para que siempre se pueda leer */
+    for(let i=0;i<8 && (dark?lum(acc)<0.55:lum(acc)>0.4);i++) acc = mix(acc,dark?'#ffffff':'#000000',0.18);
+    const values = [acc, lum(acc)>0.5?'#141414':'#ffffff',
+      mix(dark?'#161616':'#f8f8f8',hex,0.07), mix(dark?'#202020':'#ffffff',hex,0.03), mix(dark?'#363636':'#dedede',hex,0.16)];
+    vars.forEach((v,i)=>st.setProperty(v,values[i]));
+  }
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content',hex||'#8a3b2e');
+}
+function colorDialog(){
+  const grid = el('div',{className:'swatches'});
+  const custom = el('input',{type:'color',value:pref.get('color','')||'#8a3b2e',oninput:()=>choose(custom.value)});
+  function choose(hex){ pref.set('color',hex); applyColor(); paint() }
+  function paint(){
+    grid.replaceChildren(...PALETTE.map(([name,hex])=>{
+      const b = el('button',{ariaLabel:name,title:name,className:pref.get('color','')===hex?'on':'',onclick:()=>choose(hex)});
+      b.style.background = hex||'#8a3b2e';
+      return b;
+    }));
+  }
+  const box = el('dialog',{className:'paste',onclose:()=>box.remove()},
+    el('h3',{textContent:'Color del tema'}), grid,
+    el('label',{className:'custom'},custom,'Elegir otro color'),
+    el('div',{className:'row'},el('button',{className:'primary',textContent:'Listo',onclick:()=>box.close()})));
+  paint(); document.body.append(box); box.showModal();
+}
 
 /* ---------- base de datos ---------- */
 let db;
@@ -194,12 +235,15 @@ function select(options,value,onchange){
 
 /* ---------- paneles laterales ---------- */
 const $ = id => document.getElementById(id);
+let watcher = null;
 function openPanel(id){
   closePanels();
   if(!id) return;
+  if(window.CloseWatcher){ watcher = new CloseWatcher(); watcher.onclose = closePanels }
   $(id).classList.add('open'); $('shade').hidden = false; document.body.classList.add('locked');
 }
 function closePanels(){
+  watcher?.destroy(); watcher = null;
   document.querySelectorAll('aside').forEach(a=>a.classList.remove('open'));
   $('shade').hidden = true; document.body.classList.remove('locked');
 }
@@ -320,7 +364,7 @@ async function showReader(id,token){
   if(token!==renderToken) return;
   if(!s) return go('');
   const avail = versions(s);
-  if(!avail.length) return go('editar',id);
+  if(!avail.length) avail.push('es');
   let main = avail.includes(pref.get('lang','es')) ? pref.get('lang','es') : avail[0];
   let second = '';
   function paint(){
@@ -771,10 +815,31 @@ fileInput.onchange = async()=>{
 
 /* ---------- navegación ---------- */
 let renderToken = 0;
+const DEPTH = {leer:1,galeria:1,editar:2};
+const hashOf = (view,id) => view ? `#/${view}${id?'/'+id:''}` : '#/';
+let afterBack = null;
+/* el historial siempre queda como biblioteca > cuento > editar, así «atrás» sube un nivel */
 function go(view,id){
-  const hash = view ? `#/${view}${id?'/'+id:''}` : '#/';
-  if(location.hash===hash) render(); else location.hash = hash;
+  const cur = history.state?.depth || 0, d = DEPTH[view] || 0;
+  const curId = location.hash.split('/')[2];
+  const set = (how,v,i) => history[how+'State']({depth:DEPTH[v]||0},'',hashOf(v,i));
+  const arrive = from => {
+    if(d===2){
+      if(from===0) set('push','leer',id); else set('replace','leer',id);
+      set('push','editar',id);
+    }else if(d===1 && from===0) set('push',view,id);
+    else set('replace',view,id);
+    render();
+  };
+  const back = steps => { afterBack = ()=>arrive(cur-steps); history.go(-steps) };
+  if(d<cur) back(cur-d);
+  else if(d===2 && cur===2){ if(id===curId) render(); else back(1) }
+  else if(d===2 && cur===1 && id===curId){ set('push','editar',id); render() }
+  else arrive(cur);
 }
+window.addEventListener('popstate',()=>{
+  if(afterBack){ const next = afterBack; afterBack = null; next() } else render();
+});
 async function render(){
   const token = ++renderToken;
   reading = null;
@@ -800,14 +865,16 @@ document.getElementById('home').onclick = ()=> go('');
 document.getElementById('new').onclick = ()=> go('editar',newId());
 document.getElementById('theme').onclick = ()=>{
   const t = document.documentElement.dataset.theme==='dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = t; pref.set('theme',t);
+  document.documentElement.dataset.theme = t; pref.set('theme',t); applyColor();
 };
-window.addEventListener('hashchange',render);
 window.addEventListener('beforeunload',e=>{ if(dirty){ flush(); e.preventDefault(); e.returnValue='' } });
 document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush() });
 
 document.documentElement.dataset.theme = pref.get('theme', matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+applyColor();
+$('colors').onclick = colorDialog;
 resize(0);
+if(!history.state) history.replaceState({depth:0},'','#/');
 openDB().then(d=>{ db=d; navigator.storage?.persist?.(); render() })
   .catch(err=> app.textContent = 'No se pudo abrir la base de datos: '+(err?.message||err));
 
