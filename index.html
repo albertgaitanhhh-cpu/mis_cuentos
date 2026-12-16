@@ -63,6 +63,20 @@ button.danger{color:var(--acc)}
 textarea{width:100%;font:var(--size)/1.7 Georgia,serif}
 input.title{width:100%;font:600 20px Georgia,serif;margin-bottom:8px}
 .empty{text-align:center;padding:50px 16px;color:var(--soft)}
+dialog.paste{width:min(640px,94vw);border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:16px}
+dialog.paste h3{margin:0 0 10px}dialog.paste select{width:100%;margin-bottom:8px}
+dialog::backdrop{background:#000a}
+textarea.bulk{height:38vh;font-size:16px}
+dialog.viewer[open]{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff}
+.viewbar{display:flex;gap:10px;align-items:center;justify-content:center;padding:8px 12px}
+.viewbar span{margin-right:auto}
+.viewbar button{background:#222;color:#fff;border-color:#555;min-width:52px;font-size:20px}
+.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;cursor:grab;user-select:none}
+.stage img{max-width:100%;max-height:100%;pointer-events:none}
+.sheet img{cursor:zoom-in}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.gallery button{padding:0;aspect-ratio:1;overflow:hidden}
+.gallery img{width:100%;height:100%;object-fit:cover;display:block}
 textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 .ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
 .insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
@@ -81,6 +95,7 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
   <button class="close">✕ Cerrar</button>
   <button id="goHome">📚 Biblioteca</button>
   <button id="new" class="primary">+ Nuevo cuento</button>
+  <button id="goGallery">🖼 Galería</button>
   <button id="export">Exportar copia</button>
   <button id="import">Importar copia</button>
   <button id="theme">🌓 Cambiar tema</button>
@@ -301,6 +316,8 @@ async function showReader(id,token){
         el('span',{className:'muted',textContent:`${LANGS[main].name} · ${total} palabras`})),
       second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
       sheet);
+    const shown = imagesOf(s);
+    sheet.querySelectorAll('img').forEach((node,n)=>node.onclick = ()=>openViewer(shown,n));
     sheet.querySelectorAll('.pair').forEach(pair=>pair.onclick = ()=>{
       if(!String(getSelection())) pair.classList.toggle('open');
     });
@@ -373,10 +390,11 @@ const newPar = () => ({id:newId(),type:'p',t:{}});
 async function showEditor(id,token){
   let s = id && await getOne(id);
   if(token!==renderToken) return;
+  const isNew = !s;
   if(!s) s = {id:id||newId(),type:'Cuento',tags:'',createdAt:Date.now(),updatedAt:Date.now(),titles:{},blocks:[newPar()]};
   draft = s; dirty = false;
   if(!s.blocks.length) s.blocks.push(newPar());
-  let lang = pref.get('editLang','es');
+  let lang = isNew ? 'es' : pref.get('editLang','es');
   if(!CODES.includes(lang)) lang = 'es';
   let ref = '';
   let coverBox, list, count;
@@ -506,7 +524,13 @@ async function showEditor(id,token){
     app.replaceChildren(
       el('div',{className:'bar'},
         el('button',{textContent:'← Biblioteca',onclick:()=>go('')}),
-        el('strong',{textContent:LANGS[lang].name}), status),
+        status),
+      el('div',{className:'bar'},
+        el('label',{},'Escribes en ',select(CODES.map(c=>[c,LANGS[c].name]),lang,c=>{flush();lang=c;pref.set('editLang',c);paint()})),
+        el('button',{className:'primary',textContent:'📋 Pegar cuento completo',onclick:()=>pasteDialog(s,lang,(l,parts)=>{
+          if(!alive()) return;
+          fillLanguage(s,l,parts); lang=l; pref.set('editLang',l); changed(); paint();
+        })})),
       coverBox,
       el('input',{className:'title',placeholder:'Título en '+LANGS[lang].name,value:s.titles[lang]||'',lang,
         oninput:e=>{s.titles[lang]=e.target.value;changed()}}),
@@ -517,6 +541,136 @@ async function showEditor(id,token){
     drawCover(); drawBlocks();
   }
   paint();
+}
+
+/* ---------- pegar un cuento completo ---------- */
+function splitText(text,mode){
+  const clean = text.replace(/\r\n?|[\u2028\u2029\v]/g,'\n').trim();
+  const lines = clean.split('\n').map(l=>l.trim()).filter(Boolean);
+  const blank = paragraphs(clean);
+  if(mode==='lines') return lines;
+  if(mode==='blank') return blank;
+  return blank.length>1 ? blank : lines;   /* automático */
+}
+/* coloca los párrafos de un idioma en orden, sin tocar los otros idiomas ni las imágenes */
+function fillLanguage(story,lang,parts){
+  const pars = story.blocks.filter(b=>b.type==='p');
+  pars.forEach((b,i)=>{ if(parts[i]) b.t[lang]=parts[i]; else delete b.t[lang] });
+  for(const text of parts.slice(pars.length)) story.blocks.push({id:newId(),type:'p',t:{[lang]:text}});
+  story.blocks = story.blocks.filter(b=>b.type!=='p' || Object.values(b.t).some(v=>v.trim()));
+  if(!story.blocks.some(b=>b.type==='p')) story.blocks.unshift(newPar());
+}
+function pasteDialog(story,startLang,done){
+  let lang = startLang, mode = 'auto';
+  const current = () => story.blocks.filter(b=>b.type==='p' && b.t[lang]?.trim()).map(b=>b.t[lang]).join('\n\n');
+  const area = el('textarea',{className:'bulk',placeholder:'Pega aquí el cuento completo (sin el título).'});
+  const info = el('p',{className:'muted'});
+  const update = ()=>{
+    const parts = splitText(area.value,mode);
+    const others = Math.max(0,...CODES.filter(c=>c!==lang).map(c=>story.blocks.filter(b=>b.type==='p'&&b.t[c]?.trim()).length));
+    info.textContent = `Quedará en ${parts.length} párrafos.` + (others ? ` Los otros idiomas tienen hasta ${others}.` : '');
+  };
+  area.oninput = update;
+  const box = el('dialog',{className:'paste',onclose:()=>box.remove()},
+    el('h3',{textContent:'Pegar cuento completo'}),
+    el('label',{},'Idioma del texto ',select(CODES.map(c=>[c,LANGS[c].name]),lang,c=>{
+      const untouched = area.value===current(); lang=c; if(untouched) area.value=current(); update() })),
+    area,
+    el('label',{},'Separar párrafos ',select([['auto','Automático'],['lines','Cada línea es un párrafo'],['blank','Solo por líneas en blanco']],mode,m=>{mode=m;update()})),
+    info,
+    el('div',{className:'row'},
+      el('button',{textContent:'Cancelar',onclick:()=>box.close()}),
+      el('button',{className:'primary',textContent:'Repartir',onclick:()=>{
+        const parts = splitText(area.value,mode);
+        if(!parts.length) return alert('Primero pega el texto.');
+        box.close(); done(lang,parts);
+      }})));
+  area.value = current();
+  document.body.append(box); box.showModal(); update();
+}
+
+/* ---------- visor de imágenes (zoom y arrastre) ---------- */
+function openViewer(images,start){
+  let i = start, scale = 1, x = 0, y = 0, lastTap = 0, travel = 0, origin = null;
+  const points = new Map();
+  const img = el('img',{alt:'Ilustración',draggable:false});
+  const stage = el('div',{className:'stage'},img);
+  const caption = el('span',{});
+  const apply = ()=>{ img.style.transform = `translate(${x}px,${y}px) scale(${scale})` };
+  const limit = ()=>{
+    const mx = Math.max(0,(img.offsetWidth*scale-stage.clientWidth)/2);
+    const my = Math.max(0,(img.offsetHeight*scale-stage.clientHeight)/2);
+    x = Math.min(mx,Math.max(-mx,x)); y = Math.min(my,Math.max(-my,y));
+  };
+  const fromCenter = (cx,cy) => { const r = stage.getBoundingClientRect(); return [cx-r.left-r.width/2, cy-r.top-r.height/2] };
+  function zoom(k,cx=0,cy=0){
+    const next = Math.min(6,Math.max(1,scale*k)); k = next/scale;
+    x = cx-(cx-x)*k; y = cy-(cy-y)*k; scale = next; limit(); apply();
+  }
+  function show(n){
+    i = (n+images.length)%images.length; scale = 1; x = y = 0;
+    img.src = images[i].src; apply();
+    caption.textContent = [images[i].title,images.length>1?`${i+1} / ${images.length}`:''].filter(Boolean).join(' · ');
+  }
+  stage.onpointerdown = e=>{
+    stage.setPointerCapture(e.pointerId); points.set(e.pointerId,[e.clientX,e.clientY]);
+    if(points.size===1){ origin=[e.clientX,e.clientY]; travel=0 } else travel = 99;
+  };
+  stage.onpointermove = e=>{
+    if(!points.has(e.pointerId)) return;
+    const before = [...points.values()], old = points.get(e.pointerId);
+    points.set(e.pointerId,[e.clientX,e.clientY]);
+    const after = [...points.values()];
+    travel += Math.hypot(e.clientX-old[0],e.clientY-old[1]);
+    if(after.length===1){ if(scale>1){ x+=e.clientX-old[0]; y+=e.clientY-old[1]; limit(); apply() } return }
+    const dist = p => Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
+    const mid = p => [(p[0][0]+p[1][0])/2,(p[0][1]+p[1][1])/2];
+    const a = mid(before), b = mid(after);
+    x += b[0]-a[0]; y += b[1]-a[1];
+    zoom(dist(after)/(dist(before)||1),...fromCenter(...b));
+  };
+  stage.onpointerup = e=>{
+    if(!points.delete(e.pointerId) || points.size) return;
+    const dx = e.clientX-origin[0], dy = e.clientY-origin[1];
+    if(travel<12){
+      if(e.timeStamp-lastTap<320){ scale>1 ? zoom(1/scale) : zoom(2.5,...fromCenter(e.clientX,e.clientY)); lastTap = 0 }
+      else lastTap = e.timeStamp;
+    }else if(scale===1 && travel<99+Math.abs(dx) && Math.abs(dx)>60 && Math.abs(dx)>Math.abs(dy)) show(i+(dx<0?1:-1));
+  };
+  stage.onpointercancel = e=> points.delete(e.pointerId);
+  stage.onwheel = e=>{ e.preventDefault(); zoom(Math.exp(-e.deltaY*0.002),...fromCenter(e.clientX,e.clientY)) };
+  const btn = (text,label,onclick) => el('button',{textContent:text,ariaLabel:label,onclick});
+  const box = el('dialog',{className:'viewer',onclose:()=>box.remove()},
+    el('div',{className:'viewbar'}, caption, btn('✕','Cerrar',()=>box.close())),
+    stage,
+    el('div',{className:'viewbar'},
+      images.length>1 ? btn('‹','Anterior',()=>show(i-1)) : '',
+      btn('−','Alejar',()=>zoom(1/1.5)), btn('＋','Acercar',()=>zoom(1.5)),
+      images.length>1 ? btn('›','Siguiente',()=>show(i+1)) : ''));
+  box.onkeydown = e=>{
+    if(e.key==='ArrowLeft') show(i-1); if(e.key==='ArrowRight') show(i+1);
+    if(e.key==='+') zoom(1.5); if(e.key==='-') zoom(1/1.5);
+  };
+  document.body.append(box); box.showModal(); show(i);
+}
+const imagesOf = s => [s.cover,...s.blocks.filter(b=>b.type==='img').map(b=>b.src)]
+  .filter(Boolean).map(src=>({src,title:titleOf(s,'es')}));
+
+/* ---------- galería ---------- */
+async function showGallery(token){
+  const all = (await getAll()).sort((a,b)=>b.updatedAt-a.updatedAt);
+  if(token!==renderToken) return;
+  const images = all.flatMap(imagesOf);
+  let n = 0;
+  app.replaceChildren(
+    el('div',{className:'bar'}, el('button',{textContent:'← Biblioteca',onclick:()=>go('')}), el('strong',{textContent:'Galería'})),
+    ...all.filter(s=>imagesOf(s).length).map(s=>el('section',{},
+      el('h3',{textContent:titleOf(s,'es')}),
+      el('div',{className:'gallery'},...imagesOf(s).map(m=>{
+        const at = n++;
+        return el('button',{ariaLabel:'Ver imagen',onclick:()=>openViewer(images,at)},el('img',{src:m.src,alt:'',loading:'lazy'}));
+      })))),
+    images.length ? '' : el('div',{className:'empty',textContent:'Todavía no hay imágenes en tus cuentos.'}));
 }
 
 /* ---------- copias de seguridad ---------- */
@@ -571,13 +725,14 @@ function go(view,id){
 }
 async function render(){
   const token = ++renderToken;
-  stopSpeaking(); closePanels(); $('openTools').hidden = true; $('tools').replaceChildren();
+  stopSpeaking(); closePanels(); document.querySelectorAll('dialog').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
   await flush(); await saving;
   if(token!==renderToken) return;
   draft = null;
   const [,view,id] = location.hash.split('/');
   if(view==='leer') await showReader(id,token);
   else if(view==='editar') await showEditor(id,token);
+  else if(view==='galeria') await showGallery(token);
   else await showLibrary(token);
 }
 $('openMenu').onclick = ()=> openPanel('menu');
@@ -587,6 +742,7 @@ $('menu').addEventListener('click',e=>{ if(e.target.closest('button')) closePane
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePanels() });
 $('stop').onclick = stopSpeaking;
 $('goHome').onclick = ()=> go('');
+$('goGallery').onclick = ()=> go('galeria');
 document.getElementById('home').onclick = ()=> go('');
 document.getElementById('new').onclick = ()=> go('editar',newId());
 document.getElementById('theme').onclick = ()=>{
