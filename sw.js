@@ -1,5 +1,5 @@
 /* Guarda la app para usarla sin internet. Con conexión, siempre trae la versión más nueva. */
-const CACHE = 'mis-cuentos-v1';
+const CACHE = 'mis-cuentos-v2';
 const FILES = ['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));
