@@ -626,7 +626,8 @@ async function showEditor(id,token){
         el('button',{className:'primary',textContent:'📋 Pegar cuento completo',onclick:()=>pasteDialog(s,lang,(l,parts)=>{
           if(!alive()) return;
           fillLanguage(s,l,parts); lang=l; pref.set('editLang',l); changed(); paint();
-        })})),
+        })}),
+        el('button',{textContent:'⧉ Copiar todo',onclick:e=>copyStory(s,lang,e.currentTarget)})),
       coverBox,
       el('input',{className:'title',placeholder:'Título en '+LANGS[lang].name,value:s.titles[lang]||'',lang,
         oninput:e=>{s.titles[lang]=e.target.value;changed()}}),
@@ -637,6 +638,23 @@ async function showEditor(id,token){
     drawCover(); drawBlocks();
   }
   paint();
+}
+
+/* ---------- copiar todo ---------- */
+async function copyStory(s,lang,button){
+  const text = [s.titles[lang]||'',...s.blocks.filter(b=>b.type==='p').map(b=>b.t[lang]||'')]
+    .map(t=>t.trim()).filter(Boolean).join('\n\n');
+  if(!text) return alert('Todavía no hay texto en '+LANGS[lang].name+'.');
+  try{ await navigator.clipboard.writeText(text) }
+  catch{                                  /* navegadores sin acceso directo al portapapeles */
+    const area = el('textarea',{value:text});
+    document.body.append(area); area.select();
+    const ok = document.execCommand('copy'); area.remove();
+    if(!ok) return alert('No se pudo copiar el texto.');
+  }
+  const label = button.textContent;
+  button.textContent = '✓ Copiado';
+  setTimeout(()=>{ button.textContent = label },1500);
 }
 
 /* ---------- pegar un cuento completo ---------- */
