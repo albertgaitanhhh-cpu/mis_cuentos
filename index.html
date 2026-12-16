@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mis cuentos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#8a3b2e">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f7f3ec;--card:#fffdf9;--ink:#2b2723;--soft:#756d63;--line:#e2d9cb;--acc:#8a3b2e;--accink:#fff;--size:19px}
+[data-theme=dark]{--bg:#181614;--card:#221f1c;--ink:#ece6dc;--soft:#a59c90;--line:#3a3530;--acc:#d9806c;--accink:#1b1210}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font:600 22px Georgia,serif;margin:0 auto 0 4px;cursor:pointer;white-space:nowrap}
+button,select,input{min-height:44px}
+[hidden]{display:none!important}
+aside{position:fixed;top:0;bottom:0;width:min(300px,85vw);z-index:20;overflow-y:auto;background:var(--card);padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;visibility:hidden;transition:transform .2s,visibility .2s}
+aside>*{flex:none}
+#menu{left:0;transform:translateX(-100%);border-right:1px solid var(--line)}
+#tools{right:0;transform:translateX(100%);border-left:1px solid var(--line)}
+#menu.open,#tools.open{transform:none;visibility:visible}
+aside h4{margin:8px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft)}
+aside select{width:100%}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#shade{position:fixed;inset:0;z-index:10;background:#0006}
+#stop{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:8;box-shadow:0 3px 12px #0005}
+body.locked{overflow:hidden}
+main{max-width:1100px;margin:0 auto;padding:16px}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+button.primary,button.on{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+button.danger{color:var(--acc)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.grow{flex:1;min-width:180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:left;display:block;width:100%}
+.card h3{font:600 19px Georgia,serif;margin:0 0 4px}
+.muted{color:var(--soft);font-size:14px}
+.chip{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:8px 4px 0 0}
+.chip.off{opacity:.35;border-style:dashed}
+.cols{display:grid;gap:20px}.cols.two{grid-template-columns:1fr 1fr}
+@media(max-width:700px){.cols.two{grid-template-columns:1fr}main{padding:12px}.sheet{padding:16px}textarea{min-height:50vh}.bar>select{flex:1}}
+.sheet{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
+.sheet h2{font:600 1.5em/1.25 Georgia,serif;margin:0 0 14px}
+.read{font:var(--size)/1.75 Georgia,serif}
+.read{overflow-wrap:anywhere}.read p{white-space:pre-wrap;margin:0 0 1em}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:1px dashed var(--line);margin-bottom:1em}
+@media(max-width:700px){.pair{grid-template-columns:1fr;gap:0}.pair>:nth-child(2){color:var(--soft)}}
+.tap .pair{grid-template-columns:1fr;gap:0;border:0;margin-bottom:0;cursor:pointer}
+.tap .pair>:nth-child(2){display:none}
+.tap .pair.open>:nth-child(2){display:block;font-family:system-ui,sans-serif;font-size:.9em;border-left:3px solid var(--acc);padding-left:12px;color:var(--soft)}
+.tap .pair.open h2:nth-child(2){font-size:1.1em}
+.sheet img{display:block;max-width:100%;max-height:70vh;height:auto;margin:0 auto 1em;border-radius:8px}
+.card img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;margin-bottom:10px}
+.cover{margin-bottom:12px}.cover img{display:block;max-width:100%;max-height:260px;border-radius:12px;margin-bottom:8px}
+.cover .row>*{flex:0 0 auto}
+.block{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.blockhead{display:flex;gap:6px;align-items:center;margin-bottom:6px}.blockhead span{margin-right:auto}
+.blockhead button{min-width:44px;padding:4px}
+.block img{display:block;max-width:100%;max-height:240px;margin:0 auto;border-radius:8px}
+textarea{width:100%;font:var(--size)/1.7 Georgia,serif}
+input.title{width:100%;font:600 20px Georgia,serif;margin-bottom:8px}
+.empty{text-align:center;padding:50px 16px;color:var(--soft)}
+textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
+.ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
+.insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
+.insert button{font-size:13px;min-height:34px;padding:2px 12px;border-style:dashed;background:transparent}
+</style>
+</head>
+<body>
+<header>
+  <button id="openMenu" aria-label="Abrir menú">☰</button>
+  <h1 id="home">📖 Mis cuentos</h1>
+  <button id="openTools" aria-label="Abrir herramientas" hidden>Aa ⚙</button>
+</header>
+<main id="app"></main>
+<div id="shade" hidden></div>
+<aside id="menu" aria-label="Menú">
+  <button class="close">✕ Cerrar</button>
+  <button id="goHome">📚 Biblioteca</button>
+  <button id="new" class="primary">+ Nuevo cuento</button>
+  <button id="export">Exportar copia</button>
+  <button id="import">Importar copia</button>
+  <button id="theme">🌓 Cambiar tema</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</aside>
+<aside id="tools" aria-label="Herramientas"></aside>
+<button id="stop" class="primary" hidden>⏹ Parar lectura</button>
+
+<script>
+'use strict';
+const LANGS = {
+  es:{name:'Español',  voice:'es-ES'},
+  en:{name:'English',  voice:'en-US'},
+  it:{name:'Italiano', voice:'it-IT'},
+  pt:{name:'Português',voice:'pt-BR'}
+};
+const CODES = Object.keys(LANGS);
+const TYPES = ['Cuento','Relato'];
+const app = document.getElementById('app');
+
+/* ---------- preferencias ---------- */
+const pref = {
+  get(k,d){ try{ return localStorage.getItem('cuentos.'+k) ?? d }catch{ return d } },
+  set(k,v){ try{ localStorage.setItem('cuentos.'+k,v) }catch{} }
+};
+
+/* ---------- base de datos ---------- */
+let db;
+function openDB(){
+  return new Promise((ok,fail)=>{
+    const r = indexedDB.open('mis-cuentos',1);
+    r.onupgradeneeded = ()=> r.result.createObjectStore('stories',{keyPath:'id'});
+    r.onsuccess = ()=> ok(r.result);
+    r.onerror = ()=> fail(r.error);
+  });
+}
+function run(mode,fn){
+  return new Promise((ok,fail)=>{
+    const tx = db.transaction('stories',mode);
+    const req = fn(tx.objectStore('stories'));
+    tx.oncomplete = ()=> ok(req && req.result);
+    tx.onerror = tx.onabort = ()=> fail(tx.error);
+  });
+}
+const getAll = async()=> (await run('readonly', s=>s.getAll())).map(upgrade);
+const getOne = async id => { const st = await run('readonly', s=>s.get(id)); return st && upgrade(st) };
+/* convierte los cuentos del formato anterior (un texto por idioma) a bloques */
+function upgrade(st){
+  if(st.blocks) return st;
+  const {versions:old={},images=[],...rest} = st;
+  const split = {}, titles = {};
+  for(const c of CODES){ split[c] = paragraphs(old[c]?.text||''); titles[c] = old[c]?.title||'' }
+  const total = Math.max(0,...CODES.map(c=>split[c].length));
+  const imgs = (from,to=from) => images.filter(m=>m.after>=from && m.after<=to).map(m=>({id:m.id,type:'img',src:m.src}));
+  const blocks = imgs(0);
+  for(let i=0;i<total;i++){
+    const t = {};
+    for(const c of CODES) if(split[c][i]) t[c] = split[c][i];
+    blocks.push({id:newId(),type:'p',t},...imgs(i+1));
+  }
+  blocks.push(...imgs(total+1,Infinity));
+  return {...rest,titles,blocks};
+}
+const put    = st => run('readwrite',s=>s.put(st));
+const remove = id => run('readwrite',s=>s.delete(id));
+
+/* ---------- utilidades ---------- */
+function el(tag,props={},...kids){
+  const n = Object.assign(document.createElement(tag),props);
+  n.append(...kids.filter(k=>k!==null && k!==undefined && k!==false));
+  return n;
+}
+const hasLang = (s,c) => !!s.titles[c]?.trim() || s.blocks.some(b=>b.type==='p' && b.t[c]?.trim());
+const versions = s => CODES.filter(c=>hasLang(s,c));
+const titleOf = (s,lang) => {
+  for(const c of [lang,'es',...CODES]) if(s.titles[c]?.trim()) return s.titles[c];
+  return '(sin título)';
+};
+const words = t => (t.trim().match(/\S+/g)||[]).length;
+const paragraphs = t => t.replace(/\r/g,'').split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean);
+const newId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const norm = t => t.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
+function select(options,value,onchange){
+  const s = el('select',{onchange:e=>onchange(e.target.value)});
+  for(const [v,t] of options) s.append(el('option',{value:v,textContent:t}));
+  s.value = value;
+  return s;
+}
+
+/* ---------- paneles laterales ---------- */
+const $ = id => document.getElementById(id);
+function openPanel(id){
+  closePanels();
+  if(!id) return;
+  $(id).classList.add('open'); $('shade').hidden = false; document.body.classList.add('locked');
+}
+function closePanels(){
+  document.querySelectorAll('aside').forEach(a=>a.classList.remove('open'));
+  $('shade').hidden = true; document.body.classList.remove('locked');
+}
+function setTools(...nodes){
+  $('tools').replaceChildren(el('button',{textContent:'✕ Cerrar',onclick:closePanels}),...nodes.filter(Boolean));
+  $('openTools').hidden = false;
+}
+const heading = t => el('h4',{textContent:t});
+
+/* ---------- imágenes ---------- */
+const isImage = src => typeof src==='string' && src.startsWith('data:image/');
+function shrink(file){
+  return new Promise((ok,fail)=>{
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = ()=>{
+      const k = Math.min(1,1400/Math.max(img.width,img.height));
+      const cv = el('canvas',{width:Math.round(img.width*k),height:Math.round(img.height*k)});
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0,0,cv.width,cv.height); g.drawImage(img,0,0,cv.width,cv.height);
+      URL.revokeObjectURL(url); ok(cv.toDataURL('image/jpeg',0.85));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); fail(new Error('No se pudo abrir «'+file.name+'». Prueba con JPG o PNG.')) };
+    img.src = url;
+  });
+}
+function picker(text,multiple,done){
+  const input = el('input',{type:'file',accept:'image/*',multiple,hidden:true,onchange:async()=>{
+    const files = [...input.files]; input.value = '';
+    for(const f of files){ try{ done(await shrink(f)) }catch(err){ alert(err.message) } }
+  }});
+  return el('span',{},el('button',{textContent:text,onclick:()=>input.click()}),input);
+}
+
+/* ---------- biblioteca ---------- */
+const filters = {q:'',lang:'',type:''};
+async function showLibrary(token){
+  const all = (await getAll()).sort((a,b)=>b.updatedAt-a.updatedAt);
+  if(token!==renderToken) return;
+  const grid = el('div',{className:'grid'});
+  const count = el('p',{className:'muted'});
+  function paint(){
+    const q = norm(filters.q.trim());
+    const list = all.filter(s =>
+      (!filters.type || s.type===filters.type) &&
+      (!filters.lang || hasLang(s,filters.lang)) &&
+      (!q || norm([...Object.values(s.titles),...s.blocks.flatMap(b=>Object.values(b.t||{})),s.tags].join(' ')).includes(q)));
+    grid.replaceChildren(...list.map(s=>{
+      const card = el('button',{className:'card',onclick:()=>go('leer',s.id)},
+        s.cover ? el('img',{src:s.cover,alt:''}) : '',
+        el('h3',{textContent:titleOf(s,filters.lang||'es')}),
+        el('div',{className:'muted',textContent:s.type+(s.tags?' · '+s.tags:'')}));
+      for(const c of CODES) card.append(el('span',{
+        className:'chip'+(hasLang(s,c)?'':' off'),textContent:LANGS[c].name}));
+      return card;
+    }));
+    count.textContent = !all.length ? '' : `${list.length} de ${all.length} textos`;
+    if(!list.length) grid.replaceChildren(el('div',{className:'empty',textContent: all.length
+      ? 'Ningún texto coincide con la búsqueda.'
+      : 'Tu biblioteca está vacía. Pulsa «+ Nuevo cuento» para agregar el primero.'}));
+  }
+  app.replaceChildren(
+    el('div',{className:'bar'},
+      el('input',{className:'grow',type:'search',placeholder:'Buscar por título, texto o etiqueta…',
+        value:filters.q,oninput:e=>{filters.q=e.target.value;paint()}}),
+      select([['','Todos los idiomas'],...CODES.map(c=>[c,LANGS[c].name])],filters.lang,v=>{filters.lang=v;paint()}),
+      select([['','Cuentos y relatos'],...TYPES.map(t=>[t,t+'s'])],filters.type,v=>{filters.type=v;paint()})),
+    count, grid);
+  paint();
+}
+
+/* ---------- lectura ---------- */
+async function showReader(id,token){
+  const s = await getOne(id);
+  if(token!==renderToken) return;
+  if(!s) return go('');
+  const avail = versions(s);
+  if(!avail.length) return go('editar',id);
+  let main = avail.includes(pref.get('lang','es')) ? pref.get('lang','es') : avail[0];
+  let second = '';
+  function paint(){
+    stopSpeaking();
+    const sheet = el('div',{className:'sheet read',lang:main});
+    const view = pref.get('view', matchMedia('(max-width:700px)').matches?'tap':'both');
+    if(second && view==='tap') sheet.classList.add('tap');
+    const figure = src => el('img',{src,alt:'Ilustración'});
+    const pair = (x,y) => el('div',{className:'pair'},x,y);
+    if(s.cover) sheet.append(figure(s.cover));
+    const h = c => el('h2',{textContent:s.titles[c]||'',lang:c});
+    sheet.append(second ? pair(h(main),h(second)) : h(main));
+    let total = 0;
+    for(const blk of s.blocks){
+      if(blk.type==='img'){ sheet.append(figure(blk.src)); continue }
+      const a = blk.t[main]?.trim(), b = second && blk.t[second]?.trim();
+      if(!a && !b) continue;
+      total += words(a||'');
+      const first = a ? el('p',{textContent:a,className:'main'})
+        : el('p',{textContent:`(falta este párrafo en ${LANGS[main].name})`,className:'muted'});
+      sheet.append(second ? pair(first,el('p',{textContent:b||`(falta este párrafo en ${LANGS[second].name})`,lang:second})) : first);
+    }
+    const tabs = avail.map(c=>el('button',{textContent:LANGS[c].name,className:c===main?'on':'',
+      onclick:()=>{main=c;if(second===c)second='';pref.set('lang',c);paint()}}));
+    const others = avail.filter(c=>c!==main);
+    setTools(
+      heading('Idioma'), ...tabs,
+      others.length ? select([['','Sin comparar'],...others.map(c=>[c,'Comparar con '+LANGS[c].name])],
+        second,v=>{second=v;paint();closePanels()}) : null,
+      second ? select([['tap','Tocar para traducir'],['both','Ver ambos completos']],view,
+        v=>{pref.set('view',v);paint();closePanels()}) : null,
+      heading('Escuchar'),
+      el('button',{textContent:'🔊 Escuchar',onclick:()=>{closePanels();speak(main)}}),
+      select([['0.7','Voz lenta'],['0.85','Voz pausada'],['1','Voz normal']],pref.get('rate','0.85'),v=>pref.set('rate',v)),
+      heading('Tamaño de letra'),
+      el('div',{className:'row'},
+        el('button',{textContent:'A−',onclick:()=>resize(-1)}),
+        el('button',{textContent:'A+',onclick:()=>resize(1)})),
+      heading('Texto'),
+      el('button',{textContent:'✏️ Editar',onclick:()=>go('editar',id)}));
+    app.replaceChildren(
+      el('div',{className:'bar'},
+        el('button',{textContent:'← Biblioteca',onclick:()=>go('')}),
+        el('span',{className:'muted',textContent:`${LANGS[main].name} · ${total} palabras`})),
+      second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
+      sheet);
+    sheet.querySelectorAll('.pair').forEach(pair=>pair.onclick = ()=>{
+      if(!String(getSelection())) pair.classList.toggle('open');
+    });
+  }
+  paint();
+}
+function resize(d){
+  const n = Math.min(32,Math.max(15,Number(pref.get('size','19'))+d*2));
+  pref.set('size',n); document.documentElement.style.setProperty('--size',n+'px'); growAll();
+}
+
+/* ---------- voz ---------- */
+let speech = 0;
+function stopSpeaking(){
+  speech++;
+  $('stop').hidden = true;
+  window.speechSynthesis?.cancel();
+  document.querySelectorAll('.speaking').forEach(p=>p.classList.remove('speaking'));
+}
+function speak(lang){
+  if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
+  stopSpeaking();
+  const mine = speech;
+  $('stop').hidden = false;
+  let pending = 0;
+  const nodes = [...app.querySelectorAll('.sheet p.main')];
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find(v=>v.lang.replace('_','-')===LANGS[lang].voice) || voices.find(v=>v.lang.startsWith(lang));
+  nodes.forEach(node=>{
+    /* frase por frase: algunos navegadores cortan los textos largos */
+    const parts = node.textContent.match(/[^.!?…]+[.!?…]*\s*/g) || [node.textContent];
+    parts.forEach((part,i)=>{
+      const u = new SpeechSynthesisUtterance(part);
+      u.lang = LANGS[lang].voice; if(voice) u.voice = voice;
+      u.rate = Number(pref.get('rate','0.85'));
+      u.onstart = ()=>{ if(mine===speech) node.classList.add('speaking') };
+      pending++;
+      u.onend = u.onerror = ()=>{
+        if(mine!==speech) return;
+        if(i===parts.length-1) node.classList.remove('speaking');
+        if(!--pending) $('stop').hidden = true;
+      };
+      speechSynthesis.speak(u);
+    });
+  });
+}
+
+/* ---------- escritura (por bloques) ---------- */
+let draft = null, timer = null, dirty = false, saving = Promise.resolve(), status = null;
+function changed(){
+  dirty = true; status.textContent = 'Escribiendo…';
+  clearTimeout(timer); timer = setTimeout(flush,700);
+}
+function flush(){
+  clearTimeout(timer);
+  if(!dirty || !draft) return saving;
+  dirty = false;
+  draft.updatedAt = Date.now();
+  const copy = structuredClone(draft), box = status;
+  saving = saving.then(()=>put(copy))
+    .then(()=>{ box.textContent = '✓ Guardado' })
+    .catch(err=>{ dirty = true; box.textContent = '⚠ No se pudo guardar'; alert('No se pudo guardar: '+err) });
+  return saving;
+}
+const grow = t => { t.style.height = 'auto'; t.style.height = (t.scrollHeight+4)+'px' };
+const growAll = () => document.querySelectorAll('textarea.par').forEach(grow);
+window.addEventListener('resize',growAll);
+const newPar = () => ({id:newId(),type:'p',t:{}});
+
+async function showEditor(id,token){
+  let s = id && await getOne(id);
+  if(token!==renderToken) return;
+  if(!s) s = {id:id||newId(),type:'Cuento',tags:'',createdAt:Date.now(),updatedAt:Date.now(),titles:{},blocks:[newPar()]};
+  draft = s; dirty = false;
+  if(!s.blocks.length) s.blocks.push(newPar());
+  let lang = pref.get('editLang','es');
+  if(!CODES.includes(lang)) lang = 'es';
+  let ref = '';
+  let coverBox, list, count;
+
+  const alive = () => draft===s && list.isConnected;
+  function updateCount(){
+    const pars = s.blocks.filter(b=>b.type==='p');
+    const done = pars.filter(b=>b.t[lang]?.trim()).length;
+    const total = pars.reduce((n,b)=>n+words(b.t[lang]||''),0);
+    count.textContent = `${total} palabras · ${done} de ${pars.length} párrafos escritos en ${LANGS[lang].name}`;
+  }
+  function drawCover(){
+    coverBox.replaceChildren(
+      s.cover ? el('img',{src:s.cover,alt:'Portada'}) : '',
+      el('div',{className:'row'},
+        picker(s.cover?'Cambiar portada':'🖼 Agregar portada',false,src=>{ if(alive()){ s.cover=src; changed(); drawCover() } }),
+        s.cover ? el('button',{className:'danger',textContent:'Quitar portada',onclick:()=>{delete s.cover;changed();drawCover()}}) : ''));
+  }
+  /* cambia la estructura y vuelve a dibujar sin mover la pantalla */
+  function redraw(focusId){
+    const y = scrollY;
+    drawBlocks();
+    scrollTo(0,y);
+    if(focusId) list.querySelector(`[data-id="${focusId}"] textarea`)?.focus();
+  }
+  function insert(at,block){ s.blocks.splice(at,0,block); changed(); redraw(block.id) }
+  function inserter(after){
+    const at = () => after ? s.blocks.indexOf(after)+1 : 0;
+    return el('div',{className:'insert'},
+      el('button',{textContent:'＋ Párrafo',onclick:()=>insert(at(),newPar())}),
+      picker('🖼 Imagen',true,src=>{
+        if(!alive()) return;
+        let i = at();
+        while(s.blocks[i]?.type==='img') i++;   /* respeta el orden al elegir varias */
+        insert(i,{id:newId(),type:'img',src});
+      }));
+  }
+  function move(block,d){
+    const i = s.blocks.indexOf(block), j = i+d;
+    if(j<0 || j>=s.blocks.length) return;
+    [s.blocks[i],s.blocks[j]] = [s.blocks[j],s.blocks[i]];
+    changed(); redraw();
+  }
+  function erase(block){
+    if(block.type==='p'){
+      const used = CODES.filter(c=>block.t[c]?.trim()).map(c=>LANGS[c].name);
+      if(used.length && !confirm('Este párrafo se borrará en: '+used.join(', ')+'. ¿Continuar?')) return;
+    }else if(!confirm('¿Quitar esta imagen en todos los idiomas?')) return;
+    s.blocks.splice(s.blocks.indexOf(block),1);
+    if(!s.blocks.length) s.blocks.push(newPar());
+    changed(); redraw();
+  }
+  /* reparte un texto de varios párrafos: llena las casillas vacías siguientes y crea las que falten */
+  function distribute(block,parts){
+    block.t[lang] = parts[0];
+    let i = s.blocks.indexOf(block);
+    for(const text of parts.slice(1)){
+      let j = i+1;
+      while(s.blocks[j]?.type==='img') j++;
+      if(s.blocks[j] && !s.blocks[j].t[lang]?.trim()) i = j;
+      else { s.blocks.splice(i+1,0,newPar()); i++ }
+      s.blocks[i].t[lang] = text;
+    }
+    changed(); redraw();
+  }
+  function paragraphBox(block,number){
+    const area = el('textarea',{className:'par',rows:2,lang,spellcheck:true,value:block.t[lang]||'',
+      placeholder:`Párrafo ${number} en ${LANGS[lang].name}`,
+      oninput:()=>{ block.t[lang]=area.value; grow(area); updateCount(); changed() },
+      onchange:()=>{ const parts = paragraphs(area.value); if(parts.length>1 && alive()) distribute(block,parts) },
+      onpaste:e=>{
+        const clip = (e.clipboardData?.getData('text/plain')||'').replace(/\r/g,'').trim();
+        const full = area.value.slice(0,area.selectionStart)+clip+area.value.slice(area.selectionEnd);
+        let parts = paragraphs(full);
+        if(paragraphs(clip).length<2){
+          if(!clip.includes('\n') || !confirm('El texto pegado tiene varias líneas.\n\nAceptar: cada línea es un párrafo.\nCancelar: es un solo párrafo.')) return;
+          parts = full.split('\n').map(p=>p.trim()).filter(Boolean);
+        }
+        e.preventDefault();
+        distribute(block,parts);
+      }});
+    return area;
+  }
+  function drawBlocks(){
+    let number = 0;
+    const tool = (text,label,onclick,cls='') => el('button',{textContent:text,title:label,ariaLabel:label,onclick,className:cls});
+    list.replaceChildren(inserter(null), ...s.blocks.flatMap(block=>{
+      const isPar = block.type==='p';
+      if(isPar) number++;
+      const box = el('div',{className:'block'},
+        el('div',{className:'blockhead'},
+          el('span',{className:'muted',textContent:isPar?'Párrafo '+number:'Imagen (todos los idiomas)'}),
+          tool('↑','Subir',()=>move(block,-1)), tool('↓','Bajar',()=>move(block,1)),
+          tool('✕','Eliminar',()=>erase(block),'danger')),
+        isPar ? paragraphBox(block,number) : el('img',{src:block.src,alt:'Ilustración'}),
+        isPar && ref && block.t[ref] ? el('div',{className:'ref',lang:ref,textContent:block.t[ref]}) : '');
+      box.dataset.id = block.id;
+      return [box, inserter(block)];
+    }));
+    growAll(); updateCount();
+  }
+  function paint(){
+    status = el('span',{className:'muted',textContent:dirty?'Escribiendo…':'Se guarda automáticamente'});
+    coverBox = el('div',{className:'cover'});
+    list = el('div'); count = el('p',{className:'muted'});
+    const others = versions(s).filter(c=>c!==lang);
+    if(!others.includes(ref)) ref = '';
+    setTools(
+      heading('Idioma que escribes'),
+      ...CODES.map(c=>el('button',{className:c===lang?'on':'',
+        textContent:LANGS[c].name+(hasLang(s,c)?' ✓':''),
+        onclick:()=>{flush();lang=c;pref.set('editLang',c);paint();closePanels()}})),
+      others.length ? select([['','Sin texto de referencia'],...others.map(c=>[c,'Ver referencia: '+LANGS[c].name])],
+        ref,c=>{ref=c;redraw();closePanels()}) : null,
+      heading('Tipo'), select(TYPES.map(t=>[t,t]),s.type,t=>{s.type=t;changed()}),
+      heading('Tamaño de letra'),
+      el('div',{className:'row'},
+        el('button',{textContent:'A−',onclick:()=>resize(-1)}),
+        el('button',{textContent:'A+',onclick:()=>resize(1)})),
+      heading('Texto'),
+      el('button',{textContent:'📖 Leer',onclick:async()=>{ await flush(); closePanels(); if(versions(s).length) go('leer',s.id); else alert('Primero escribe algo.') }}),
+      el('button',{className:'danger',textContent:'Eliminar',onclick:async()=>{
+        if(!confirm('¿Eliminar este texto en TODOS sus idiomas?')) return;
+        clearTimeout(timer); dirty=false; draft=null;
+        await saving; await remove(s.id); closePanels(); go('');
+      }}));
+    app.replaceChildren(
+      el('div',{className:'bar'},
+        el('button',{textContent:'← Biblioteca',onclick:()=>go('')}),
+        el('strong',{textContent:LANGS[lang].name}), status),
+      coverBox,
+      el('input',{className:'title',placeholder:'Título en '+LANGS[lang].name,value:s.titles[lang]||'',lang,
+        oninput:e=>{s.titles[lang]=e.target.value;changed()}}),
+      el('div',{className:'bar'},
+        el('input',{className:'grow',placeholder:'Etiquetas (infancia, misterio…)',value:s.tags,
+          oninput:e=>{s.tags=e.target.value;changed()}})),
+      count, list);
+    drawCover(); drawBlocks();
+  }
+  paint();
+}
+
+/* ---------- copias de seguridad ---------- */
+document.getElementById('export').onclick = async()=>{
+  await flush();
+  const stories = await getAll();
+  if(!stories.length) return alert('Todavía no hay textos que exportar.');
+  const blob = new Blob([JSON.stringify({app:'mis-cuentos',version:1,stories},null,2)],{type:'application/json'});
+  const a = el('a',{href:URL.createObjectURL(blob),download:'mis-cuentos-'+new Date().toLocaleDateString('sv')+'.json'});
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+const fileInput = document.getElementById('file');
+document.getElementById('import').onclick = ()=> fileInput.click();
+fileInput.onchange = async()=>{
+  const f = fileInput.files[0]; if(!f) return;
+  try{
+    await flush();
+    const data = JSON.parse(await f.text());
+    if(data.app!=='mis-cuentos' || !Array.isArray(data.stories)) throw new Error('No es una copia de Mis cuentos.');
+    let added=0, skipped=0;
+    for(const s of data.stories){
+      if(typeof s?.id!=='string' || !(s.versions || Array.isArray(s.blocks))) { skipped++; continue }
+      const old = await getOne(s.id);
+      if(old && old.updatedAt>=s.updatedAt){ skipped++; continue }
+      const src = upgrade(s);
+      const clean = {id:s.id,type:TYPES.includes(s.type)?s.type:'Cuento',tags:String(s.tags||''),
+        createdAt:Number(s.createdAt)||Date.now(),updatedAt:Number(s.updatedAt)||Date.now(),titles:{},blocks:[]};
+      if(isImage(s.cover)) clean.cover = s.cover;
+      for(const c of CODES) clean.titles[c] = String(src.titles?.[c]||'');
+      for(const b of src.blocks){
+        if(b?.type==='img' && isImage(b.src)) clean.blocks.push({id:newId(),type:'img',src:b.src});
+        else if(b?.type==='p'){
+          const t = {};
+          for(const c of CODES) if(b.t?.[c]) t[c] = String(b.t[c]);
+          clean.blocks.push({id:newId(),type:'p',t});
+        }
+      }
+      await put(clean); added++;
+    }
+    alert(`Importados o actualizados: ${added}. Sin cambios: ${skipped}.`);
+    render();
+  }catch(err){ alert('No se pudo importar: '+err.message) }
+  finally{ fileInput.value='' }
+};
+
+/* ---------- navegación ---------- */
+let renderToken = 0;
+function go(view,id){
+  const hash = view ? `#/${view}${id?'/'+id:''}` : '#/';
+  if(location.hash===hash) render(); else location.hash = hash;
+}
+async function render(){
+  const token = ++renderToken;
+  stopSpeaking(); closePanels(); $('openTools').hidden = true; $('tools').replaceChildren();
+  await flush(); await saving;
+  if(token!==renderToken) return;
+  draft = null;
+  const [,view,id] = location.hash.split('/');
+  if(view==='leer') await showReader(id,token);
+  else if(view==='editar') await showEditor(id,token);
+  else await showLibrary(token);
+}
+$('openMenu').onclick = ()=> openPanel('menu');
+$('openTools').onclick = ()=> openPanel('tools');
+$('shade').onclick = closePanels;
+$('menu').addEventListener('click',e=>{ if(e.target.closest('button')) closePanels() });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePanels() });
+$('stop').onclick = stopSpeaking;
+$('goHome').onclick = ()=> go('');
+document.getElementById('home').onclick = ()=> go('');
+document.getElementById('new').onclick = ()=> go('editar',newId());
+document.getElementById('theme').onclick = ()=>{
+  const t = document.documentElement.dataset.theme==='dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t; pref.set('theme',t);
+};
+window.addEventListener('hashchange',render);
+window.addEventListener('beforeunload',e=>{ if(dirty){ flush(); e.preventDefault(); e.returnValue='' } });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush() });
+
+document.documentElement.dataset.theme = pref.get('theme', matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
+resize(0);
+openDB().then(d=>{ db=d; navigator.storage?.persist?.(); render() })
+  .catch(err=> app.textContent = 'No se pudo abrir la base de datos: '+(err?.message||err));
+
+/* funciona sin internet cuando está publicada en una web */
+if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
