@@ -94,10 +94,13 @@ dialog.lock[open]{display:flex;flex-direction:column;align-items:center;justify-
 .pad circle{fill:var(--soft)}.pad circle.on{fill:var(--acc)}
 .pad polyline{fill:none;stroke:var(--acc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.6}
 .line{position:relative}
+.line.pinned::before{content:'';position:absolute;left:-11px;top:0;bottom:0;width:3px;border-radius:3px;background:#b8975a}
 .line.pinned .main>span{background:color-mix(in srgb,#b39b45 22%,transparent);border-radius:4px;padding:.12em 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .line.pinned .main.muted{background:color-mix(in srgb,#b39b45 22%,transparent)}
-#rail{position:fixed;right:6px;top:78px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:8;display:flex;flex-direction:column;align-items:center;gap:8px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
+body.reading header{display:none}
+#rail{position:fixed;right:6px;top:calc(10px + env(safe-area-inset-top));bottom:calc(72px + env(safe-area-inset-bottom));z-index:8;display:flex;flex-direction:column;align-items:center;gap:8px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
 #rail>*{flex:none;pointer-events:auto}
+#rail{gap:6px!important}
 #rail button{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:13px;font-weight:600;color:var(--soft)}
 #rail button.on,#rail button.toggle{background:var(--acc);border-color:var(--acc);color:var(--accink)}
 #rail button.add{border-style:dashed;font-size:18px}
@@ -107,7 +110,7 @@ body.railed main{padding-right:54px}
 #pinhint{position:fixed;left:12px;right:68px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px;text-align:center}
 .picking .line{cursor:pointer;outline:1px dashed var(--soft);outline-offset:4px}
 .sheet{padding-bottom:64px!important}
-@media(max-width:700px){.sheet.read{background:none;border:0;border-left:3px solid #a68a5599;border-radius:0;padding-left:12px;padding-right:2px}}
+@media(max-width:700px){.sheet.read{background:none;border:0;border-radius:0;padding-left:12px;padding-right:2px}}
 textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 .ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
 .insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
@@ -449,8 +452,12 @@ async function showReader(id,token){
       missing ? button('+','Agregar otro idioma',()=>{ pref.set('editLang',missing); go('editar',id) },'add') : '',
       el('hr'),
       avail.length>1 ? compare : '', pin,
+      button('🔊','Escuchar',()=>speak(main)),
+      button('A+','Letra más grande',()=>resize(1)),
+      button('A−','Letra más pequeña',()=>resize(-1)),
       button('✎','Editar',()=>go('editar',id)),
-      shown.length ? button('📷','Ver imágenes',()=>openViewer(shown,0)) : '');
+      shown.length ? button('📷','Ver imágenes',()=>openViewer(shown,0)) : '',
+      button('⋯','Más opciones',()=>openPanel('tools')));
     rail.classList.toggle('closed',!open); rail.hidden = false;
     document.body.classList.toggle('railed',open);
   }
@@ -477,25 +484,16 @@ async function showReader(id,token){
       line.dataset.block = blk.id;
       sheet.append(line);
     }
-    const tabs = avail.map(c=>el('button',{textContent:LANGS[c].name,className:c===main?'on':'',
-      onclick:()=>{closePanels();setMain(c)}}));
     const others = avail.filter(c=>c!==main);
     setTools(
-      heading('Idioma'), ...tabs,
+      others.length ? heading('Comparación') : null,
       others.length ? select([['','Sin comparar'],...others.map(c=>[c,'Comparar con '+LANGS[c].name])],
         second,v=>{second=v;paint();closePanels();showPin()}) : null,
       second ? select([['tap','Tocar para traducir'],['both','Ver ambos completos']],view,
         v=>{pref.set('view',v);paint();closePanels();showPin()}) : null,
-      heading('Escuchar'),
-      el('button',{textContent:'🔊 Escuchar',onclick:()=>{closePanels();speak(main)}}),
+      heading('Velocidad de la voz'),
       select([['0.7','Voz lenta'],['0.85','Voz pausada'],['1','Voz normal']],pref.get('rate','0.85'),v=>pref.set('rate',v)),
-      heading('Tamaño de letra'),
-      el('div',{className:'row'},
-        el('button',{textContent:'A−',onclick:()=>resize(-1)}),
-        el('button',{textContent:'A+',onclick:()=>resize(1)})),
-      goPin,
-      heading('Texto'),
-      el('button',{textContent:'✏️ Editar',onclick:()=>go('editar',id)}));
+      goPin);
     app.replaceChildren(
       el('div',{className:'bar'},
         el('button',{textContent:'← Biblioteca',onclick:()=>go('')}),
@@ -503,7 +501,7 @@ async function showReader(id,token){
       second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
       sheet);
     goPin.hidden = !sheet.querySelector('.line.pinned');
-    drawRail(sheet); setPicking(false);
+    drawRail(sheet); setPicking(false); document.body.classList.add('reading');
     sheet.addEventListener('click',e=>{
       if(!sheet.classList.contains('picking')) return;
       e.stopPropagation(); e.preventDefault();
@@ -1091,7 +1089,7 @@ window.addEventListener('popstate',()=>{
 async function render(){
   const token = ++renderToken;
   reading = null;
-  setPicking(false); $('rail').hidden = true; document.body.classList.remove('railed');
+  setPicking(false); $('rail').hidden = true; document.body.classList.remove('railed','reading');
   stopSpeaking(); closePanels(); document.querySelectorAll('dialog:not(.lock)').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
   await flush(); await saving;
   if(token!==renderToken) return;
