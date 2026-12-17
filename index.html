@@ -88,6 +88,15 @@ dialog.viewer[open]{display:flex;flex-direction:column;width:100vw;height:100vh;
 .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 14px}
 .swatches button{height:52px;border:3px solid var(--line)}.swatches button.on{border-color:var(--ink)}
 .custom{display:flex;gap:10px;align-items:center;margin-bottom:14px}.custom input{width:70px;padding:3px}
+dialog.lock[open]{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:10px;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:16px;overflow:auto;background:var(--bg);color:var(--ink);text-align:center}
+.lock h3,.lock p{margin:0}.lock form{display:flex;flex-direction:column;gap:8px;width:min(300px,100%)}
+.pad{width:min(300px,80vw,55vh);aspect-ratio:1;flex:none;touch-action:none;user-select:none}
+.pad circle{fill:var(--soft)}.pad circle.on{fill:var(--acc)}
+.pad polyline{fill:none;stroke:var(--acc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.6}
+.line{display:grid;grid-template-columns:minmax(0,1fr) 30px;column-gap:4px;align-items:start}
+.line .pin{min-height:36px;width:30px;padding:0;border:0;background:none;font-size:15px;opacity:.25;filter:grayscale(1)}
+.line.pinned .pin{opacity:1;filter:none}
+.line.pinned>:first-child{background:color-mix(in srgb,var(--acc) 14%,transparent);box-shadow:-6px 0 0 var(--acc);border-radius:4px}
 textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 .ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
 .insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
@@ -115,6 +124,7 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
   <button id="import">Importar copia</button>
   <button id="theme">🌓 Claro / oscuro</button>
   <button id="colors">🎨 Colores</button>
+  <button id="lock">🔒 Patrón de bloqueo</button>
   <input type="file" id="file" accept=".json,application/json" hidden>
 </aside>
 <aside id="tools" aria-label="Herramientas"></aside>
@@ -347,7 +357,7 @@ async function showLibrary(token){
 
 /* ---------- avance de lectura ---------- */
 const progressOf = id => Math.min(1,Number(pref.get('read.'+id,'0'))||0);
-const forgetProgress = id => { try{ localStorage.removeItem('cuentos.read.'+id) }catch{} };
+const forgetProgress = id => { try{ localStorage.removeItem('cuentos.read.'+id); localStorage.removeItem('cuentos.pin.'+id) }catch{} };
 let reading = null;
 function saveProgress(){
   const sheet = app.querySelector('.sheet');
@@ -357,6 +367,15 @@ function saveProgress(){
   pref.set('read.'+reading,Math.max(0,Math.min(1,p)).toFixed(3));
 }
 window.addEventListener('scroll',saveProgress,{passive:true});
+/* lleva la pantalla al párrafo fijado, cuando las imágenes ya ocupan su lugar */
+function showPin(){
+  const line = app.querySelector('.line.pinned'); if(!line) return Promise.resolve(false);
+  const images = [...app.querySelectorAll('.sheet img')].map(i=>i.decode().catch(()=>{}));
+  return Promise.all(images).then(()=>{
+    if(line.isConnected) scrollTo(0,line.getBoundingClientRect().top+scrollY-Math.max(90,innerHeight*0.25));
+    return true;
+  });
+}
 /* vuelve a donde se quedó; si el texto cabe entero en la pantalla, cuenta como leído */
 function resume(id){
   const sheet = app.querySelector('.sheet'); if(!sheet) return;
@@ -364,6 +383,7 @@ function resume(id){
   Promise.all(images).then(()=>{
     if(!sheet.isConnected) return;
     const r = sheet.getBoundingClientRect(), p = progressOf(id);
+    if(sheet.querySelector('.line.pinned')){ reading = id; showPin(); return }
     if(p>0 && p<0.98) scrollTo(0,Math.max(0,r.top+scrollY+p*r.height-innerHeight));
     else scrollTo(0,0);
     reading = id;
@@ -380,6 +400,8 @@ async function showReader(id,token){
   if(!avail.length) avail.push('es');
   let main = avail.includes(pref.get('lang','es')) ? pref.get('lang','es') : avail[0];
   let second = '';
+  const pinned = () => pref.get('pin.'+id,'');
+  const goPin = el('button',{textContent:'📌 Ir al párrafo fijado',onclick:()=>{ closePanels(); showPin() }});
   function paint(){
     stopSpeaking();
     const sheet = el('div',{className:'sheet read',lang:main});
@@ -398,17 +420,25 @@ async function showReader(id,token){
       total += words(a||'');
       const first = a ? el('p',{textContent:a,className:'main'})
         : el('p',{textContent:`(falta este párrafo en ${LANGS[main].name})`,className:'muted'});
-      sheet.append(second ? pair(first,el('p',{textContent:b||`(falta este párrafo en ${LANGS[second].name})`,lang:second})) : first);
+      const line = el('div',{className:'line'+(pinned()===blk.id?' pinned':'')},
+        second ? pair(first,el('p',{textContent:b||`(falta este párrafo en ${LANGS[second].name})`,lang:second})) : first,
+        el('button',{className:'pin',textContent:'📌',title:'Fijar este párrafo',ariaLabel:'Fijar este párrafo',onclick:()=>{
+          const on = pinned()!==blk.id;
+          pref.set('pin.'+id,on?blk.id:'');
+          sheet.querySelectorAll('.line').forEach(n=>n.classList.toggle('pinned',on && n===line));
+          goPin.hidden = !on;
+        }}));
+      sheet.append(line);
     }
     const tabs = avail.map(c=>el('button',{textContent:LANGS[c].name,className:c===main?'on':'',
-      onclick:()=>{main=c;if(second===c)second='';pref.set('lang',c);paint()}}));
+      onclick:()=>{main=c;if(second===c)second='';pref.set('lang',c);paint();if(app.querySelector('.line.pinned')){closePanels();showPin()}}}));
     const others = avail.filter(c=>c!==main);
     setTools(
       heading('Idioma'), ...tabs,
       others.length ? select([['','Sin comparar'],...others.map(c=>[c,'Comparar con '+LANGS[c].name])],
-        second,v=>{second=v;paint();closePanels()}) : null,
+        second,v=>{second=v;paint();closePanels();showPin()}) : null,
       second ? select([['tap','Tocar para traducir'],['both','Ver ambos completos']],view,
-        v=>{pref.set('view',v);paint();closePanels()}) : null,
+        v=>{pref.set('view',v);paint();closePanels();showPin()}) : null,
       heading('Escuchar'),
       el('button',{textContent:'🔊 Escuchar',onclick:()=>{closePanels();speak(main)}}),
       select([['0.7','Voz lenta'],['0.85','Voz pausada'],['1','Voz normal']],pref.get('rate','0.85'),v=>pref.set('rate',v)),
@@ -416,6 +446,7 @@ async function showReader(id,token){
       el('div',{className:'row'},
         el('button',{textContent:'A−',onclick:()=>resize(-1)}),
         el('button',{textContent:'A+',onclick:()=>resize(1)})),
+      goPin,
       heading('Texto'),
       el('button',{textContent:'✏️ Editar',onclick:()=>go('editar',id)}));
     app.replaceChildren(
@@ -424,6 +455,7 @@ async function showReader(id,token){
         el('span',{className:'muted',textContent:`${LANGS[main].name} · ${total} palabras`})),
       second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
       sheet);
+    goPin.hidden = !sheet.querySelector('.line.pinned');
     const shown = imagesOf(s);
     sheet.querySelectorAll('img').forEach((node,n)=>node.onclick = ()=>openViewer(shown,n));
     sheet.querySelectorAll('.pair').forEach(pair=>pair.onclick = ()=>{
@@ -844,6 +876,133 @@ fileInput.onchange = async()=>{
   finally{ fileInput.value='' }
 };
 
+/* ---------- bloqueo con patrón ---------- */
+const lockData = () => { try{ return JSON.parse(pref.get('lock','')) }catch{ return null } };
+async function hashOfSecret(salt,text){
+  const value = salt+'|'+text;
+  if(!crypto.subtle) return btoa(unescape(encodeURIComponent(value)));
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function patternPad(done){
+  const NS = 'http://www.w3.org/2000/svg';
+  const node = (tag,attrs) => { const n = document.createElementNS(NS,tag); for(const k in attrs) n.setAttribute(k,attrs[k]); return n };
+  const svg = node('svg',{viewBox:'0 0 300 300',class:'pad','aria-label':'Dibuja el patrón'});
+  const line = node('polyline',{}); svg.append(line);
+  const at = i => [50+(i%3)*100, 50+Math.floor(i/3)*100];
+  const dots = [...Array(9).keys()].map(i=>{ const d = node('circle',{cx:at(i)[0],cy:at(i)[1],r:11}); svg.append(d); return d });
+  let path = [], drawing = false;
+  const point = e => { const r = svg.getBoundingClientRect(); return [(e.clientX-r.left)*300/r.width,(e.clientY-r.top)*300/r.height] };
+  const add = i => { path.push(i); dots[i].classList.add('on') };
+  const clear = ()=>{ path = []; line.setAttribute('points',''); dots.forEach(d=>d.classList.remove('on')) };
+  function move(e){
+    const [x,y] = point(e);
+    for(let i=0;i<9;i++){
+      const [px,py] = at(i);
+      if(path.includes(i) || Math.hypot(x-px,y-py)>34) continue;
+      const last = path.at(-1);
+      if(last!==undefined){             /* incluye el punto que queda en medio */
+        const [ax,ay] = at(last), mid = dots.findIndex((_,k)=>at(k)[0]===(ax+px)/2 && at(k)[1]===(ay+py)/2);
+        if(mid>=0 && !path.includes(mid)) add(mid);
+      }
+      add(i);
+    }
+    line.setAttribute('points',[...path.map(at),...(path.length?[[x,y]]:[])].join(' '));
+  }
+  svg.addEventListener('pointerdown',e=>{ clear(); drawing = true; svg.setPointerCapture(e.pointerId); move(e) });
+  svg.addEventListener('pointermove',e=>{ if(drawing) move(e) });
+  svg.addEventListener('pointercancel',()=>{ drawing = false; clear() });
+  svg.addEventListener('pointerup',()=>{
+    if(!drawing) return;
+    drawing = false;
+    const result = path.join(''); clear();
+    if(result) done(result);
+  });
+  return svg;
+}
+/* ventana a pantalla completa; si es obligatoria no se puede cerrar */
+function lockWindow(required){
+  const box = el('dialog',{className:'lock'});
+  let open = true;
+  box.oncancel = e=>{ if(required) e.preventDefault() };
+  box.onclose = ()=>{ if(open && required) box.showModal(); else box.remove() };
+  box.done = ()=>{ open = false; box.close(); box.remove() };
+  document.body.append(box); box.showModal();
+  return box;
+}
+function verifyPattern(required,title,success){
+  const data = lockData(), box = lockWindow(required);
+  const msg = el('p',{className:'muted',textContent:'Dibuja tu patrón'});
+  const word = el('input',{type:'password',placeholder:'Palabra de recuperación'});
+  const recover = el('form',{hidden:true,onsubmit:async e=>{
+    e.preventDefault();
+    if(await hashOfSecret(data.salt,word.value.trim().toLowerCase())===data.rec){
+      try{ localStorage.removeItem('cuentos.lock') }catch{}
+      box.done(); alert('Se quitó el patrón. Puedes crear uno nuevo en el menú ☰.');
+    }else msg.textContent = 'La palabra no coincide.';
+  }}, word, el('button',{textContent:'Quitar el patrón'}));
+  box.append(el('h3',{textContent:title}), msg,
+    patternPad(async p=>{
+      if(await hashOfSecret(data.salt,p)===data.pat){ box.done(); success() }
+      else msg.textContent = 'Patrón incorrecto. Inténtalo otra vez.';
+    }),
+    el('button',{textContent:'¿Olvidaste el patrón?',onclick:()=>{ recover.hidden = !recover.hidden }}), recover,
+    required ? '' : el('button',{textContent:'Cancelar',onclick:()=>box.done()}));
+}
+function createPattern(){
+  const box = lockWindow(false);
+  let first = '';
+  const msg = el('p',{className:'muted',textContent:'Une al menos 4 puntos.'});
+  const title = el('h3',{textContent:'Crea tu patrón'});
+  const pad = patternPad(p=>{
+    if(!first){
+      if(p.length<4){ msg.textContent = 'Muy corto: une al menos 4 puntos.'; return }
+      first = p; title.textContent = 'Repite el patrón'; msg.textContent = 'Dibújalo otra vez.';
+    }else if(p!==first){
+      first = ''; title.textContent = 'Crea tu patrón'; msg.textContent = 'No coincidieron. Empieza de nuevo.';
+    }else askWord();
+  });
+  function askWord(){
+    title.textContent = 'Palabra de recuperación';
+    msg.textContent = 'La necesitarás si olvidas el patrón. Mínimo 4 letras.';
+    const word = el('input',{type:'text',autocomplete:'off',placeholder:'Escribe una palabra'});
+    pad.replaceWith(el('form',{onsubmit:async e=>{
+      e.preventDefault();
+      const value = word.value.trim().toLowerCase();
+      if(value.length<4) return void(msg.textContent = 'Debe tener al menos 4 letras.');
+      const salt = newId();
+      pref.set('lock',JSON.stringify({salt,pat:await hashOfSecret(salt,first),rec:await hashOfSecret(salt,value)}));
+      box.done(); alert(lockData() ? 'Patrón activado.' : 'Este navegador no permite guardar el patrón.');
+    }}, word, el('button',{className:'primary',textContent:'Guardar'})));
+    word.focus();
+  }
+  box.append(title,msg,pad,el('button',{textContent:'Cancelar',onclick:()=>box.done()}));
+}
+function lockSettings(){
+  if(!lockData()) return createPattern();
+  verifyPattern(false,'Patrón actual',()=>{
+    const box = lockWindow(false);
+    box.append(el('h3',{textContent:'Bloqueo con patrón'}),
+      el('button',{textContent:'Cambiar patrón',onclick:()=>{ box.done(); createPattern() }}),
+      el('button',{className:'danger',textContent:'Quitar patrón',onclick:()=>{
+        try{ localStorage.removeItem('cuentos.lock') }catch{}
+        box.done(); alert('Patrón desactivado.');
+      }}),
+      el('button',{textContent:'Cancelar',onclick:()=>box.done()}));
+  });
+}
+function lockNow(){
+  if(!lockData() || document.querySelector('dialog.lock')) return;
+  stopSpeaking(); closePanels(); document.activeElement?.blur();
+  verifyPattern(true,'📖 Mis cuentos',()=>{});
+}
+/* se vuelve a bloquear tras un minuto fuera de la app */
+let hiddenAt = 0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) hiddenAt = Date.now();
+  else if(hiddenAt && Date.now()-hiddenAt>60000) lockNow();
+});
+
 /* ---------- navegación ---------- */
 let renderToken = 0;
 const DEPTH = {leer:1,galeria:1,editar:2};
@@ -874,7 +1033,7 @@ window.addEventListener('popstate',()=>{
 async function render(){
   const token = ++renderToken;
   reading = null;
-  stopSpeaking(); closePanels(); document.querySelectorAll('dialog').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
+  stopSpeaking(); closePanels(); document.querySelectorAll('dialog:not(.lock)').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
   await flush(); await saving;
   if(token!==renderToken) return;
   draft = null;
@@ -909,6 +1068,8 @@ document.addEventListener('visibilitychange',()=>{ if(document.hidden) flush() }
 document.documentElement.dataset.theme = pref.get('theme', matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
 applyColor();
 $('colors').onclick = colorDialog;
+$('lock').onclick = lockSettings;
+lockNow();
 resize(0);
 if(!history.state) history.replaceState({depth:0},'','#/');
 openDB().then(d=>{ db=d; navigator.storage?.persist?.(); render() })
