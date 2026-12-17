@@ -107,6 +107,8 @@ body.reading header{display:none}
 #rail hr{width:30px;border:0;border-top:1px solid var(--line);margin:0}
 #rail.closed>:not(.toggle){display:none}
 body.railed main{padding-right:54px}
+#player{position:fixed;left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 24px));bottom:calc(12px + env(safe-area-inset-bottom));z-index:9;display:flex;gap:8px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 16px #0006}
+#player button{flex:1}#player #againPar{flex:2}
 #pinhint{position:fixed;left:12px;right:68px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px;text-align:center}
 .picking .line{cursor:pointer;outline:1px dashed var(--soft);outline-offset:4px}
 .sheet{padding-bottom:64px!important}
@@ -144,6 +146,12 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 <aside id="tools" aria-label="Herramientas"></aside>
 <nav id="rail" aria-label="Accesos rápidos" hidden><button id="pinbtn" aria-label="Fijar párrafo" title="Fijar párrafo">📌</button></nav>
 <div id="pinhint" role="status" hidden>Toca un párrafo para fijarlo. Si ya está fijado, se quita.</div>
+<div id="player" role="group" aria-label="Escuchar por párrafo" hidden>
+  <button id="prevPar" aria-label="Párrafo anterior">⏮</button>
+  <button id="againPar" class="primary">↻ Repetir</button>
+  <button id="nextPar" aria-label="Párrafo siguiente">⏭</button>
+  <button id="endPar" aria-label="Parar y cerrar">⏹</button>
+</div>
 <button id="stop" class="primary" hidden>⏹ Parar lectura</button>
 
 <script>
@@ -452,7 +460,8 @@ async function showReader(id,token){
       missing ? button('+','Agregar otro idioma',()=>{ pref.set('editLang',missing); go('editar',id) },'add') : '',
       el('hr'),
       avail.length>1 ? compare : '', pin,
-      button('🔊','Escuchar',()=>speak(main)),
+      button('🔊','Escuchar todo el cuento',()=>speak(main)),
+      button('🔊¶','Escuchar solo el párrafo fijado',()=>playParagraph(main)),
       button('A+','Letra más grande',()=>resize(1)),
       button('A−','Letra más pequeña',()=>resize(-1)),
       button('✎','Editar',()=>go('editar',id)),
@@ -491,6 +500,9 @@ async function showReader(id,token){
         second,v=>{second=v;paint();closePanels();showPin()}) : null,
       second ? select([['tap','Tocar para traducir'],['both','Ver ambos completos']],view,
         v=>{pref.set('view',v);paint();closePanels();showPin()}) : null,
+      heading('Voz en '+LANGS[main].name),
+      voicePicker(main),
+      el('button',{textContent:'▶ Probar voz',onclick:()=>testVoice(main)}),
       heading('Velocidad de la voz'),
       select([['0.7','Voz lenta'],['0.85','Voz pausada'],['1','Voz normal']],pref.get('rate','0.85'),v=>pref.set('rate',v)),
       goPin);
@@ -527,28 +539,52 @@ function resize(d){
 }
 
 /* ---------- voz ---------- */
+const langCode = v => v.lang.replace('_','-');
+const voicesFor = lang => (window.speechSynthesis?.getVoices()||[]).filter(v=>langCode(v).toLowerCase().startsWith(lang));
+const chosenVoice = lang => voicesFor(lang).find(v=>v.voiceURI===pref.get('voice.'+lang,''));
+function voicePicker(lang){
+  const list = el('select',{ariaLabel:'Voz en '+LANGS[lang].name,onchange:()=>pref.set('voice.'+lang,list.value)});
+  const fill = ()=>{
+    list.replaceChildren(el('option',{value:'',textContent:'Voz automática'}),
+      ...voicesFor(lang).map(v=>el('option',{value:v.voiceURI,textContent:`${v.name} (${langCode(v)})`})));
+    list.value = chosenVoice(lang)?.voiceURI || '';
+  };
+  fill();                       /* algunas voces tardan en cargar */
+  if(window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
+  return list;
+}
+function testVoice(lang){
+  if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
+  const sample = {es:'Había una vez un cuento.',en:'Once upon a time there was a story.',
+    it:"C'era una volta una storia.",pt:'Era uma vez uma história.'}[lang];
+  stopSpeaking();
+  const u = new SpeechSynthesisUtterance(sample), voice = chosenVoice(lang);
+  u.lang = voice ? langCode(voice) : LANGS[lang].voice; if(voice) u.voice = voice;
+  u.rate = Number(pref.get('rate','0.85'));
+  speechSynthesis.speak(u);
+}
 let speech = 0;
 function stopSpeaking(){
   speech++;
-  $('stop').hidden = true;
+  $('stop').hidden = true; $('player').hidden = true;
   window.speechSynthesis?.cancel();
   document.querySelectorAll('.speaking').forEach(p=>p.classList.remove('speaking'));
 }
-function speak(lang){
+function speak(lang,only){
   if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
   stopSpeaking();
   const mine = speech;
   $('stop').hidden = false;
   let pending = 0;
-  const nodes = [...app.querySelectorAll('.sheet p.main')];
+  const nodes = only ? [only] : [...app.querySelectorAll('.sheet p.main:not(.muted)')];
   const voices = speechSynthesis.getVoices();
-  const voice = voices.find(v=>v.lang.replace('_','-')===LANGS[lang].voice) || voices.find(v=>v.lang.startsWith(lang));
+  const voice = chosenVoice(lang) || voices.find(v=>langCode(v)===LANGS[lang].voice) || voices.find(v=>v.lang.startsWith(lang));
   nodes.forEach(node=>{
     /* frase por frase: algunos navegadores cortan los textos largos */
     const parts = node.textContent.match(/[^.!?…]+[.!?…]*\s*/g) || [node.textContent];
     parts.forEach((part,i)=>{
       const u = new SpeechSynthesisUtterance(part);
-      u.lang = LANGS[lang].voice; if(voice) u.voice = voice;
+      u.lang = voice ? langCode(voice) : LANGS[lang].voice; if(voice) u.voice = voice;
       u.rate = Number(pref.get('rate','0.85'));
       u.onstart = ()=>{ if(mine===speech) node.classList.add('speaking') };
       pending++;
@@ -560,6 +596,30 @@ function speak(lang){
       speechSynthesis.speak(u);
     });
   });
+}
+
+/* ---------- escuchar un párrafo ---------- */
+let playing = null;   /* {lang, block} */
+const spoken = () => [...app.querySelectorAll('.line')].filter(n=>n.querySelector('p.main:not(.muted)'));
+function playLine(lang,line){
+  setPicking(false);
+  speak(lang,line.querySelector('p.main'));
+  playing = {lang,block:line.dataset.block};
+  $('stop').hidden = true; $('player').hidden = false;
+  const r = line.getBoundingClientRect();
+  if(r.top<10 || r.bottom>innerHeight-90) scrollTo(0,r.top+scrollY-innerHeight*0.2);
+  const all = spoken(), i = all.indexOf(line);
+  $('prevPar').disabled = i<=0; $('nextPar').disabled = i>=all.length-1;
+}
+/* el fijado; si no hay ninguno, el primero que se ve */
+function playParagraph(lang){
+  const all = spoken();
+  const line = all.find(n=>n.classList.contains('pinned')) || all.find(n=>n.getBoundingClientRect().bottom>80) || all.at(-1);
+  if(line) playLine(lang,line);
+}
+function playStep(d){
+  const all = spoken(), line = all[all.findIndex(n=>n.dataset.block===playing?.block)+d];
+  if(line) playLine(playing.lang,line);
 }
 
 /* ---------- escritura (por bloques) ---------- */
@@ -1106,6 +1166,10 @@ $('shade').onclick = closePanels;
 $('menu').addEventListener('click',e=>{ if(e.target.closest('button')) closePanels() });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePanels() });
 $('stop').onclick = stopSpeaking;
+$('endPar').onclick = stopSpeaking;
+$('prevPar').onclick = ()=> playStep(-1);
+$('againPar').onclick = ()=> playStep(0);
+$('nextPar').onclick = ()=> playStep(1);
 $('pinbtn').onclick = ()=> setPicking(!$('pinbtn').classList.contains('on'));
 $('goHome').onclick = ()=> go('');
 $('search').onsubmit = e=>{
