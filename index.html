@@ -58,7 +58,7 @@ button.danger{color:var(--acc)}
 @media(max-width:700px){.pair{grid-template-columns:1fr;gap:0}.pair>:nth-child(2){color:var(--soft)}}
 .tap .pair{grid-template-columns:1fr;gap:0;border:0;margin-bottom:0;cursor:pointer}
 .tap .pair>:nth-child(2){display:none}
-.tap .pair.open>:nth-child(2){display:block;font-family:system-ui,sans-serif;font-size:.9em;border-left:3px solid var(--acc);padding-left:12px;color:var(--soft)}
+.tap .pair.open>:nth-child(2){display:block;font-family:system-ui,sans-serif;font-style:italic;font-size:.9em;border-left:3px solid var(--acc);padding:10px 14px;color:var(--soft);background:color-mix(in srgb,var(--ink) 4%,transparent);border-radius:0 6px 6px 0}
 .tap .pair.open h2:nth-child(2){font-size:1.1em}
 .sheet img{display:block;max-width:100%;max-height:70vh;height:auto;margin:0 auto 1em;border-radius:8px}
 .cardcover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -94,13 +94,20 @@ dialog.lock[open]{display:flex;flex-direction:column;align-items:center;justify-
 .pad circle{fill:var(--soft)}.pad circle.on{fill:var(--acc)}
 .pad polyline{fill:none;stroke:var(--acc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.6}
 .line{position:relative}
-.line.pinned{background:#f4c43038;box-shadow:0 0 0 6px #f4c43038;border-radius:4px}
-.line.pinned::after{content:'📌';position:absolute;top:-14px;right:-8px;font:14px/1 system-ui;pointer-events:none}
-#pinbtn{position:fixed;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;width:44px;height:44px;padding:0;border-radius:50%;opacity:.6;box-shadow:0 3px 10px #0004}
-#pinbtn.on{opacity:1;background:#f4c430;border-color:#f4c430}
+.line.pinned .main>span{background:color-mix(in srgb,#b39b45 22%,transparent);border-radius:4px;padding:.12em 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.line.pinned .main.muted{background:color-mix(in srgb,#b39b45 22%,transparent)}
+#rail{position:fixed;right:6px;top:78px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:8;display:flex;flex-direction:column;align-items:center;gap:8px;overflow-y:auto;scrollbar-width:none;pointer-events:none}
+#rail>*{flex:none;pointer-events:auto}
+#rail button{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;font-size:13px;font-weight:600;color:var(--soft)}
+#rail button.on,#rail button.toggle{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+#rail button.add{border-style:dashed;font-size:18px}
+#rail hr{width:30px;border:0;border-top:1px solid var(--line);margin:0}
+#rail.closed>:not(.toggle){display:none}
+body.railed main{padding-right:54px}
 #pinhint{position:fixed;left:12px;right:68px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 12px;font-size:14px;text-align:center}
 .picking .line{cursor:pointer;outline:1px dashed var(--soft);outline-offset:4px}
 .sheet{padding-bottom:64px!important}
+@media(max-width:700px){.sheet.read{background:none;border:0;border-left:3px solid #a68a5599;border-radius:0;padding-left:12px;padding-right:2px}}
 textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 .ref{font-size:15px;color:var(--soft);border-left:3px solid var(--line);padding-left:10px;margin:6px;white-space:pre-wrap}
 .insert{display:flex;justify-content:center;gap:8px;margin:6px 0}
@@ -132,7 +139,7 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
   <input type="file" id="file" accept=".json,application/json" hidden>
 </aside>
 <aside id="tools" aria-label="Herramientas"></aside>
-<button id="pinbtn" aria-label="Fijar párrafo" title="Fijar párrafo" hidden>📌</button>
+<nav id="rail" aria-label="Accesos rápidos" hidden><button id="pinbtn" aria-label="Fijar párrafo" title="Fijar párrafo">📌</button></nav>
 <div id="pinhint" role="status" hidden>Toca un párrafo para fijarlo. Si ya está fijado, se quita.</div>
 <button id="stop" class="primary" hidden>⏹ Parar lectura</button>
 
@@ -412,6 +419,41 @@ async function showReader(id,token){
   let second = '';
   const pinned = () => pref.get('pin.'+id,'');
   const goPin = el('button',{textContent:'📌 Ir al párrafo fijado',onclick:()=>{ closePanels(); showPin() }});
+  /* cambia de idioma sin perder el lugar */
+  function setMain(c){
+    const at = [...app.querySelectorAll('.line')].find(n=>n.getBoundingClientRect().bottom>90);
+    const keep = at && {id:at.dataset.block,top:at.getBoundingClientRect().top};
+    main = c; if(second===c) second = ''; pref.set('lang',c); paint();
+    if(app.querySelector('.line.pinned')) return showPin();
+    const same = keep && app.querySelector(`.line[data-block="${keep.id}"]`);
+    if(same) scrollTo(0,same.getBoundingClientRect().top+scrollY-keep.top);
+  }
+  function drawRail(sheet){
+    const rail = $('rail'), pin = $('pinbtn');
+    const button = (text,label,onclick,cls='') => el('button',{textContent:text,title:label,ariaLabel:label,onclick,className:cls});
+    const open = pref.get('rail','1')==='1';
+    const toggle = button(open?'✕':'☰',open?'Ocultar botones':'Mostrar botones',()=>{
+      pref.set('rail',open?'0':'1'); setPicking(false); drawRail(sheet);
+    },'toggle');
+    const missing = CODES.find(c=>!avail.includes(c));
+    const shown = imagesOf(s);
+    /* comparar: pasa por los otros idiomas y vuelve a ninguno */
+    const compare = button('⇄',second?'Comparando con '+LANGS[second].name:'Comparar con otro idioma',()=>{
+      const list = ['',...avail.filter(c=>c!==main)];
+      second = list[(list.indexOf(second)+1)%list.length];
+      paint(); showPin();
+    },second?'on':'');
+    if(second) compare.textContent = '⇄'+second.toUpperCase();
+    rail.replaceChildren(toggle,
+      ...avail.map(c=>button(c.toUpperCase(),LANGS[c].name,()=>setMain(c),c===main?'on':'')),
+      missing ? button('+','Agregar otro idioma',()=>{ pref.set('editLang',missing); go('editar',id) },'add') : '',
+      el('hr'),
+      avail.length>1 ? compare : '', pin,
+      button('✎','Editar',()=>go('editar',id)),
+      shown.length ? button('📷','Ver imágenes',()=>openViewer(shown,0)) : '');
+    rail.classList.toggle('closed',!open); rail.hidden = false;
+    document.body.classList.toggle('railed',open);
+  }
   function paint(){
     stopSpeaking();
     const sheet = el('div',{className:'sheet read',lang:main});
@@ -428,7 +470,7 @@ async function showReader(id,token){
       const a = blk.t[main]?.trim(), b = second && blk.t[second]?.trim();
       if(!a && !b) continue;
       total += words(a||'');
-      const first = a ? el('p',{textContent:a,className:'main'})
+      const first = a ? el('p',{className:'main'},el('span',{textContent:a}))
         : el('p',{textContent:`(falta este párrafo en ${LANGS[main].name})`,className:'muted'});
       const line = el('div',{className:'line'+(pinned()===blk.id?' pinned':'')},
         second ? pair(first,el('p',{textContent:b||`(falta este párrafo en ${LANGS[second].name})`,lang:second})) : first);
@@ -436,7 +478,7 @@ async function showReader(id,token){
       sheet.append(line);
     }
     const tabs = avail.map(c=>el('button',{textContent:LANGS[c].name,className:c===main?'on':'',
-      onclick:()=>{main=c;if(second===c)second='';pref.set('lang',c);paint();if(app.querySelector('.line.pinned')){closePanels();showPin()}}}));
+      onclick:()=>{closePanels();setMain(c)}}));
     const others = avail.filter(c=>c!==main);
     setTools(
       heading('Idioma'), ...tabs,
@@ -461,7 +503,7 @@ async function showReader(id,token){
       second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
       sheet);
     goPin.hidden = !sheet.querySelector('.line.pinned');
-    setPicking(false); $('pinbtn').hidden = false;
+    drawRail(sheet); setPicking(false);
     sheet.addEventListener('click',e=>{
       if(!sheet.classList.contains('picking')) return;
       e.stopPropagation(); e.preventDefault();
@@ -1049,7 +1091,7 @@ window.addEventListener('popstate',()=>{
 async function render(){
   const token = ++renderToken;
   reading = null;
-  setPicking(false); $('pinbtn').hidden = true;
+  setPicking(false); $('rail').hidden = true; document.body.classList.remove('railed');
   stopSpeaking(); closePanels(); document.querySelectorAll('dialog:not(.lock)').forEach(d=>d.close()); $('openTools').hidden = true; $('tools').replaceChildren();
   await flush(); await saving;
   if(token!==renderToken) return;
