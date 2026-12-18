@@ -94,6 +94,9 @@ dialog.lock[open]{display:flex;flex-direction:column;align-items:center;justify-
 .pad circle{fill:var(--soft)}.pad circle.on{fill:var(--acc)}
 .pad polyline{fill:none;stroke:var(--acc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.6}
 .line{position:relative}
+.w.active{background:color-mix(in srgb,#d9a441 40%,transparent);border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.touch-word .w,.touch-sen .w,.touch-par p.main{cursor:pointer}
+.audiobox{display:grid;gap:8px}.audiobox button{width:100%}.audiobox .muted{margin:0;font-size:.9em}
 .line.pinned::before{content:'';position:absolute;left:-11px;top:0;bottom:0;width:3px;border-radius:3px;background:#b8975a}
 .line.pinned .main>span{background:color-mix(in srgb,#b39b45 22%,transparent);border-radius:4px;padding:.12em 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .line.pinned .main.muted{background:color-mix(in srgb,#b39b45 22%,transparent)}
@@ -155,6 +158,8 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 <button id="stop" class="primary" hidden>⏹ Parar lectura</button>
 
 <script src="edge-tts.js"></script>
+<script src="audio-store.js"></script>
+<script src="listen.js"></script>
 <script src="voices.js"></script>
 <script>
 'use strict';
@@ -383,7 +388,7 @@ async function showLibrary(token){
 
 /* ---------- avance de lectura ---------- */
 const progressOf = id => Math.min(1,Number(pref.get('read.'+id,'0'))||0);
-const forgetProgress = id => { try{ localStorage.removeItem('cuentos.read.'+id); localStorage.removeItem('cuentos.pin.'+id) }catch{} };
+const forgetProgress = id => { AudioStore.removeStory(id).catch(()=>{}); try{ localStorage.removeItem('cuentos.read.'+id); localStorage.removeItem('cuentos.pin.'+id) }catch{} };
 let reading = null;
 function saveProgress(){
   const sheet = app.querySelector('.sheet');
@@ -475,6 +480,8 @@ async function showReader(id,token){
   function paint(){
     stopSpeaking();
     const sheet = el('div',{className:'sheet read',lang:main});
+    sheet.dataset.story = id;
+    const touch = pref.get('touch','off'); sheet.classList.add('touch-'+touch);
     const view = pref.get('view', matchMedia('(max-width:700px)').matches?'tap':'both');
     if(second && view==='tap') sheet.classList.add('tap');
     const figure = src => el('img',{src,alt:'Ilustración'});
@@ -488,7 +495,7 @@ async function showReader(id,token){
       const a = blk.t[main]?.trim(), b = second && blk.t[second]?.trim();
       if(!a && !b) continue;
       total += words(a||'');
-      const first = a ? el('p',{className:'main'},el('span',{textContent:a}))
+      const first = a ? wordsPara(a)
         : el('p',{textContent:`(falta este párrafo en ${LANGS[main].name})`,className:'muted'});
       const line = el('div',{className:'line'+(pinned()===blk.id?' pinned':'')},
         second ? pair(first,el('p',{textContent:b||`(falta este párrafo en ${LANGS[second].name})`,lang:second})) : first);
@@ -500,6 +507,9 @@ async function showReader(id,token){
       others.length ? heading('Comparación') : null,
       others.length ? select([['','Sin comparar'],...others.map(c=>[c,'Comparar con '+LANGS[c].name])],
         second,v=>{second=v;paint();closePanels();showPin()}) : null,
+      heading('Al tocar el texto'),
+      select([['off','Nada'],['par','Escuchar el párrafo'],['sen','Escuchar la oración'],['word','Escuchar la palabra']],touch,
+        v=>{pref.set('touch',v);paint();closePanels();showPin()}),
       second ? select([['tap','Tocar para traducir'],['both','Ver ambos completos']],view,
         v=>{pref.set('view',v);paint();closePanels();showPin()}) : null,
       heading('Voz en '+LANGS[main].name),
@@ -507,12 +517,14 @@ async function showReader(id,token){
       el('button',{textContent:'▶ Probar voz',onclick:()=>testVoice(main)}),
       heading('Velocidad de la voz'),
       select([['0.7','Voz lenta'],['0.85','Voz pausada'],['1','Voz normal']],pref.get('rate','0.85'),v=>pref.set('rate',v)),
+      heading('Audio guardado'),
+      Listen.panel(s,main),
       goPin);
     app.replaceChildren(
       el('div',{className:'bar'},
         el('button',{textContent:'← Biblioteca',onclick:()=>go('')}),
         el('span',{className:'muted',textContent:`${LANGS[main].name} · ${total} palabras`})),
-      second && view==='tap' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
+      second && view==='tap' && touch==='off' ? el('p',{className:'muted',textContent:`Toca un párrafo (o el título) para ver u ocultar su versión en ${LANGS[second].name}.`}) : '',
       sheet);
     goPin.hidden = !sheet.querySelector('.line.pinned');
     drawRail(sheet); setPicking(false); document.body.classList.add('reading');
@@ -529,8 +541,10 @@ async function showReader(id,token){
     const shown = imagesOf(s);
     sheet.querySelectorAll('img').forEach((node,n)=>node.onclick = ()=>openViewer(shown,n));
     sheet.querySelectorAll('.pair').forEach(pair=>pair.onclick = ()=>{
-      if(!String(getSelection())) pair.classList.toggle('open');
+      if(touch==='off' && !String(getSelection())) pair.classList.toggle('open');
     });
+    sheet.addEventListener('click',e=>tapText(e,main,id));
+    AudioStore.prune(s).catch(()=>{});
   }
   paint();
   resume(id);
@@ -546,8 +560,61 @@ let speech = 0;
 function stopSpeaking(){
   speech++;
   $('stop').hidden = true; $('player').hidden = true;
-  window.speechSynthesis?.cancel(); EdgeTTS.stop();
+  window.speechSynthesis?.cancel(); Listen.stop();
   document.querySelectorAll('.speaking').forEach(p=>p.classList.remove('speaking'));
+}
+const itemsOf = (nodes,lang) => nodes.map(node=>({
+  storyId:app.querySelector('.sheet')?.dataset.story, blockId:node.closest('.line')?.dataset.block,
+  lang, text:node.textContent.trim(), node }));
+function edgeHooks(mine){
+  const stopBtn = $('stop');
+  return {
+    start:i=>{ if(mine===speech) i.node.classList.add('speaking') },
+    end:i=>i.node.classList.remove('speaking'),
+    busy:on=>{ if(mine===speech && !stopBtn.hidden) stopBtn.textContent = on?'⏳ Generando audio… ⏹ Cancelar':'⏹ Parar lectura' },
+    done:()=>{ if(mine===speech) stopBtn.hidden = true },
+    error:msg=>{ if(mine===speech){ stopSpeaking(); alert('Voz Edge: '+msg+'\n\nElige otra voz en ⋯ para usar la del teléfono.') } }
+  };
+}
+/* párrafo con cada palabra en su <span class="w"> (para seguirla al escuchar y tocarla) */
+function wordsPara(text){
+  const toks = Listen.tokens(text), idx = [];
+  const txt = el('span',{className:'txt'});
+  let i = 0;
+  for(const part of text.split(/(\s+)/)){
+    if(!part) continue;
+    if(/^\s+$/.test(part)){ txt.append(part); continue }
+    const w = el('span',{className:'w',textContent:part}); w.dataset.i = i++; txt.append(w);
+  }
+  return el('p',{className:'main'},txt);
+}
+/* tocar el texto: párrafo, oración o palabra */
+function tapText(e,lang,id){
+  const mode = pref.get('touch','off');
+  const sheet = e.currentTarget;
+  if(mode==='off' || sheet.classList.contains('picking') || String(getSelection())) return;
+  const main = e.target.closest('p.main:not(.muted)'); if(!main) return;
+  const w = e.target.closest('.w');
+  const edge = EdgeTTS.chosen(lang);
+  const item = itemsOf([main],lang)[0];
+  if(!w && mode!=='par') return;
+  stopSpeaking(); const mine = speech;
+  if(edge){
+    const hooks = edgeHooks(mine);
+    $('stop').hidden = false;
+    hooks.start = ()=>{}; hooks.end = ()=>{};
+    if(mode==='par') Listen.readItems(edge,[item],edgeHooks(mine));
+    else Listen.playPart(edge,item,mode,Number(w.dataset.i),hooks);
+    return;
+  }
+  if(!window.speechSynthesis) return;
+  let text = main.textContent;
+  if(mode!=='par'){
+    const toks = Listen.tokens(item.text), i = Number(w.dataset.i);
+    if(mode==='word') text = toks[i];
+    else { const r = Listen.sentenceOf(toks,i); text = toks.slice(r.from,r.to+1).join(' ') }
+  }
+  speechSynthesis.speak(makeUtterance(text,lang));
 }
 function speak(lang,only){
   if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
@@ -558,12 +625,7 @@ function speak(lang,only){
   const nodes = only ? [only] : [...app.querySelectorAll('.sheet p.main:not(.muted)')];
   const edge = EdgeTTS.chosen(lang);
   if(edge){
-    EdgeTTS.read(edge,nodes.map(node=>({text:node.textContent,node})),{
-      start:i=>{ if(mine===speech) i.node.classList.add('speaking') },
-      end:i=>i.node.classList.remove('speaking'),
-      done:()=>{ if(mine===speech) $('stop').hidden = true },
-      error:msg=>{ if(mine===speech){ stopSpeaking(); alert('Voz Edge: '+msg+'\n\nElige otra voz en ⋯ para usar la del teléfono.') } }
-    });
+    Listen.readItems(edge,itemsOf(nodes,lang),edgeHooks(mine));
     return;
   }
   nodes.forEach(node=>{

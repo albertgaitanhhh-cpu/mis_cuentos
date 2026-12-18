@@ -12,7 +12,7 @@ const EdgeTTS = (()=>{
     gecVersion: '1-143.0.3650.75'
   };
   const WIN_EPOCH = 11644473600n;
-  const MAX_CHARS = 800;                        /* texto por petición */
+  const MAX_CHARS = 1000;                        /* texto por petición */
   const isEdge = /Edg(A|iOS)?\//.test(navigator.userAgent);
   const WANTED = /^(es|en|it|pt)-/i;
 
@@ -65,7 +65,7 @@ const EdgeTTS = (()=>{
   /* ---- una petición: texto → audio MP3 ---- */
   function once(text,voice){
     return new Promise(async (ok,fail)=>{
-      const parts = []; let over = false, ws, timer;
+      const parts = [], words = []; let over = false, ws, timer;
       const finish = (fn,arg) => {
         if(over) return; over = true; clearTimeout(timer);
         try{ ws && ws.close() }catch{}
@@ -91,8 +91,15 @@ const EdgeTTS = (()=>{
         ws.onmessage = ev=>{
           arm();
           if(typeof ev.data==='string'){
-            if(/Path:\s*turn\.end/.test(ev.data))
-              parts.length ? finish(ok,new Blob(parts,{type:'audio/mpeg'})) : finish(fail,new Error('No llegó audio.'));
+            const path = /Path:\s*([^\r\n]+)/.exec(ev.data)?.[1];
+            if(path==='audio.metadata'){
+              const sep = /\r?\n\r?\n/.exec(ev.data);
+              try{
+                for(const m of JSON.parse(sep ? ev.data.slice(sep.index+sep[0].length) : '{}').Metadata||[])
+                  if(m.Type==='WordBoundary') words.push({offset:m.Data.Offset,duration:m.Data.Duration,text:m.Data.text?.Text??''});
+              }catch{}
+            }else if(path==='turn.end')
+              parts.length ? finish(ok,{audio:new Blob(parts,{type:'audio/mpeg'}),words}) : finish(fail,new Error('No llegó audio.'));
           }else{
             const size = new DataView(ev.data).getUint16(0);   /* los 2 primeros bytes: largo de la cabecera */
             if(ev.data.byteLength>size+2) parts.push(ev.data.slice(2+size));
@@ -124,25 +131,10 @@ const EdgeTTS = (()=>{
     return result;
   }
 
-  /* ---- reproducción ---- */
-  let audio = null, release = null, run = 0;
-  function play(blob){
-    return new Promise((ok,fail)=>{
-      const url = URL.createObjectURL(blob);
-      audio ||= new Audio();
-      const clean = ()=>{ URL.revokeObjectURL(url); release = null };
-      audio.onended = ()=>{ clean(); ok() };
-      audio.onerror = ()=>{ clean(); fail(new Error('No se pudo reproducir el audio.')) };
-      release = ()=>{ clean(); ok() };
-      audio.src = url;
-      audio.play().catch(e=>{ clean(); fail(e) });
-    });
-  }
-  function stop(){
-    run++;
-    if(audio){ audio.onended = audio.onerror = null; audio.pause(); audio.removeAttribute('src') }
-    release?.();
-  }
+  /* ---- texto completo (en varios trozos si hace falta) → {audio: ArrayBuffer, words} ----
+     El MP3 es de 48 kbps (6000 bytes por segundo): con eso se mide cada trozo
+     y se desplazan los tiempos de las palabras del siguiente. */
+  const BYTES_PER_SEC = 6000;
   function chunks(text){
     const out = []; let cur = '';
     for(const s of text.match(/[^.!?…]+[.!?…]*\s*/g)||[text]){
@@ -153,27 +145,16 @@ const EdgeTTS = (()=>{
     if(cur.trim()) out.push(cur);
     return out;
   }
-  /* items: [{text, node?}] — hooks: start(item), end(item), done(), error(mensaje) */
-  async function read(voice,items,hooks){
-    stop();
-    const mine = run;
-    const queue = items.flatMap(item=>chunks(item.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,' ')).map((text,i,all)=>({item,text,last:i===all.length-1})));
-    const jobs = [];
-    const job = i => jobs[i] ||= (queue[i] ? synth(queue[i].text,voice,()=>mine!==run) : null);
-    try{
-      for(let i=0;i<queue.length;i++){
-        const blob = await job(i);
-        if(mine!==run) return;
-        const next = job(i+1); next?.catch(()=>{});          /* prepara el siguiente mientras suena este */
-        if(i===0 || queue[i-1].last) hooks.start?.(queue[i].item);
-        await play(blob);
-        if(mine!==run) return;
-        if(queue[i].last) hooks.end?.(queue[i].item);
-      }
-      hooks.done?.();
-    }catch(err){
-      if(mine===run && err.message!=='cancelado') hooks.error?.(err.message||String(err));
+  async function synthText(text,voice){
+    const clean = text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,' ');
+    const blobs = [], words = []; let shift = 0;
+    for(const piece of chunks(clean)){
+      const r = await synth(piece,voice,()=>false);
+      blobs.push(r.audio);
+      for(const w of r.words) words.push({...w,offset:w.offset+shift});
+      shift += r.audio.size/BYTES_PER_SEC*1e7;
     }
+    return {audio:await new Blob(blobs,{type:'audio/mpeg'}).arrayBuffer(),words};
   }
-  return {isEdge,load,voices,label,chosen,read,stop};
+  return {isEdge,load,voices,label,chosen,synthText};
 })();

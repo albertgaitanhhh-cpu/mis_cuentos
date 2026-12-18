@@ -71,6 +71,6 @@ function testVoice(lang){
     it:"C'era una volta una storia.",pt:'Era uma vez uma história.'}[lang];
   stopSpeaking();
   const edge = EdgeTTS.chosen(lang);
-  if(edge) return EdgeTTS.read(edge,[{text:sample}],{error:msg=>alert('Voz Edge: '+msg)});
+  if(edge) return Listen.sample(edge,sample).catch(e=>alert('Voz Edge: '+(e.message||e)));
   speechSynthesis.speak(makeUtterance(sample,lang));
 }

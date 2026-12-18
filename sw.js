@@ -1,6 +1,6 @@
 /* Guarda la app para usarla sin internet. Con conexión, siempre trae la versión más nueva. */
-const CACHE = 'mis-cuentos-v3';
-const FILES = ['./','index.html','edge-tts.js','voices.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const CACHE = 'mis-cuentos-v4';
+const FILES = ['./','index.html','edge-tts.js','audio-store.js','listen.js','voices.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));
 });
