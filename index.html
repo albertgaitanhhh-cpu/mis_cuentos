@@ -154,6 +154,7 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 </div>
 <button id="stop" class="primary" hidden>⏹ Parar lectura</button>
 
+<script src="voices.js"></script>
 <script>
 'use strict';
 const LANGS = {
@@ -539,30 +540,7 @@ function resize(d){
 }
 
 /* ---------- voz ---------- */
-const langCode = v => v.lang.replace('_','-');
-const voicesFor = lang => (window.speechSynthesis?.getVoices()||[]).filter(v=>langCode(v).toLowerCase().startsWith(lang));
-const chosenVoice = lang => voicesFor(lang).find(v=>v.voiceURI===pref.get('voice.'+lang,''));
-function voicePicker(lang){
-  const list = el('select',{ariaLabel:'Voz en '+LANGS[lang].name,onchange:()=>pref.set('voice.'+lang,list.value)});
-  const fill = ()=>{
-    list.replaceChildren(el('option',{value:'',textContent:'Voz automática'}),
-      ...voicesFor(lang).map(v=>el('option',{value:v.voiceURI,textContent:`${v.name} (${langCode(v)})`})));
-    list.value = chosenVoice(lang)?.voiceURI || '';
-  };
-  fill();                       /* algunas voces tardan en cargar */
-  if(window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
-  return list;
-}
-function testVoice(lang){
-  if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
-  const sample = {es:'Había una vez un cuento.',en:'Once upon a time there was a story.',
-    it:"C'era una volta una storia.",pt:'Era uma vez uma história.'}[lang];
-  stopSpeaking();
-  const u = new SpeechSynthesisUtterance(sample), voice = chosenVoice(lang);
-  u.lang = voice ? langCode(voice) : LANGS[lang].voice; if(voice) u.voice = voice;
-  u.rate = Number(pref.get('rate','0.85'));
-  speechSynthesis.speak(u);
-}
+/* (el selector y la elección de voz están en voices.js) */
 let speech = 0;
 function stopSpeaking(){
   speech++;
@@ -577,15 +555,11 @@ function speak(lang,only){
   $('stop').hidden = false;
   let pending = 0;
   const nodes = only ? [only] : [...app.querySelectorAll('.sheet p.main:not(.muted)')];
-  const voices = speechSynthesis.getVoices();
-  const voice = chosenVoice(lang) || voices.find(v=>langCode(v)===LANGS[lang].voice) || voices.find(v=>v.lang.startsWith(lang));
   nodes.forEach(node=>{
     /* frase por frase: algunos navegadores cortan los textos largos */
     const parts = node.textContent.match(/[^.!?…]+[.!?…]*\s*/g) || [node.textContent];
     parts.forEach((part,i)=>{
-      const u = new SpeechSynthesisUtterance(part);
-      u.lang = voice ? langCode(voice) : LANGS[lang].voice; if(voice) u.voice = voice;
-      u.rate = Number(pref.get('rate','0.85'));
+      const u = makeUtterance(part,lang);
       u.onstart = ()=>{ if(mine===speech) node.classList.add('speaking') };
       pending++;
       u.onend = u.onerror = ()=>{
