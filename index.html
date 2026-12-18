@@ -154,6 +154,7 @@ textarea.par{min-height:80px;resize:none;overflow:hidden;border:0;padding:6px}
 </div>
 <button id="stop" class="primary" hidden>⏹ Parar lectura</button>
 
+<script src="edge-tts.js"></script>
 <script src="voices.js"></script>
 <script>
 'use strict';
@@ -545,7 +546,7 @@ let speech = 0;
 function stopSpeaking(){
   speech++;
   $('stop').hidden = true; $('player').hidden = true;
-  window.speechSynthesis?.cancel();
+  window.speechSynthesis?.cancel(); EdgeTTS.stop();
   document.querySelectorAll('.speaking').forEach(p=>p.classList.remove('speaking'));
 }
 function speak(lang,only){
@@ -555,6 +556,16 @@ function speak(lang,only){
   $('stop').hidden = false;
   let pending = 0;
   const nodes = only ? [only] : [...app.querySelectorAll('.sheet p.main:not(.muted)')];
+  const edge = EdgeTTS.chosen(lang);
+  if(edge){
+    EdgeTTS.read(edge,nodes.map(node=>({text:node.textContent,node})),{
+      start:i=>{ if(mine===speech) i.node.classList.add('speaking') },
+      end:i=>i.node.classList.remove('speaking'),
+      done:()=>{ if(mine===speech) $('stop').hidden = true },
+      error:msg=>{ if(mine===speech){ stopSpeaking(); alert('Voz Edge: '+msg+'\n\nElige otra voz en ⋯ para usar la del teléfono.') } }
+    });
+    return;
+  }
   nodes.forEach(node=>{
     /* frase por frase: algunos navegadores cortan los textos largos */
     const parts = node.textContent.match(/[^.!?…]+[.!?…]*\s*/g) || [node.textContent];

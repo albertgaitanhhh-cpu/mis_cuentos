@@ -39,10 +39,14 @@ function voicePicker(lang){
   const hint = el('p',{className:'muted'});
   const fill = ()=>{
     const voices = voicesFor(lang), natural = voices.filter(isNatural).length;
+    const edge = EdgeTTS.isEdge ? EdgeTTS.voices(lang) : [];
     list.replaceChildren(el('option',{value:'',textContent:natural?'Automática (natural)':'Voz automática'}),
-      ...voices.map(v=>el('option',{value:v.voiceURI,textContent:voiceLabel(v)})));
-    list.value = chosenVoice(lang)?.voiceURI || '';
-    hint.textContent = natural
+      ...voices.map(v=>el('option',{value:v.voiceURI,textContent:voiceLabel(v)})),
+      edge.length ? el('optgroup',{label:'Voces de Edge online (experimental)'},
+        ...edge.map(v=>el('option',{value:'edge:'+v.name,textContent:EdgeTTS.label(v)}))) : '');
+    const saved = pref.get('voice.'+lang,'');
+    list.value = [...list.options].some(o=>o.value===saved) ? saved : '';
+    hint.textContent = edge.length ? 'Las voces ★ Edge online necesitan internet. Si fallan, elige otra.' : natural
       ? `${natural} voz/voces naturales de Edge en ${LANGS[lang].name}. Necesitan internet.`
       : /\bEdg(e|A)\//.test(navigator.userAgent)
         ? 'Edge no mostró voces naturales para este idioma. Prueba a actualizar Edge.'
@@ -50,6 +54,7 @@ function voicePicker(lang){
   };
   fill();                                    /* las voces pueden tardar en cargar */
   if(window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
+  EdgeTTS.load().then(fill);
   return el('div',{},list,hint);
 }
 
@@ -61,9 +66,11 @@ function makeUtterance(text,lang){
   return u;
 }
 function testVoice(lang){
-  if(!window.speechSynthesis) return alert('Este navegador no puede leer en voz alta.');
+  if(!window.speechSynthesis && !EdgeTTS.chosen(lang)) return alert('Este navegador no puede leer en voz alta.');
   const sample = {es:'Había una vez un cuento.',en:'Once upon a time there was a story.',
     it:"C'era una volta una storia.",pt:'Era uma vez uma história.'}[lang];
   stopSpeaking();
+  const edge = EdgeTTS.chosen(lang);
+  if(edge) return EdgeTTS.read(edge,[{text:sample}],{error:msg=>alert('Voz Edge: '+msg)});
   speechSynthesis.speak(makeUtterance(sample,lang));
 }
