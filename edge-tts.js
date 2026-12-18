@@ -34,6 +34,12 @@ const EdgeTTS = (()=>{
     const hash = await crypto.subtle.digest('SHA-256',data);
     return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
   }
+  /* parámetros de acceso del servicio nuevo */
+  async function auth(extra = {}){
+    return new URLSearchParams({...extra,'Ocp-Apim-Subscription-Key':CFG.key,
+      'Sec-MS-GEC':await secMsGec(),'Sec-MS-GEC-Version':CFG.gecVersion});
+  }
+  const sleep = ms => new Promise(r=>setTimeout(r,ms));
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(16).slice(2)+Date.now().toString(16)).replace(/-/g,'');
   const esc = t => t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 
@@ -41,7 +47,7 @@ const EdgeTTS = (()=>{
   function load(){
     if(!isEdge) return Promise.resolve(list);
     try{ const saved = JSON.parse(pref.get('edgeVoices','')); if(Array.isArray(saved) && saved.length) list = saved }catch{}
-    return loading ||= fetch(CFG.voicesUrl).then(r=>{ if(!r.ok) throw new Error(r.status); return r.json() })
+    return loading ||= auth().then(q=>fetch(`${CFG.voicesUrl}?${q}`)).then(r=>{ if(!r.ok) throw new Error(r.status); return r.json() })
       .then(data=>{
         const found = data.filter(v=>WANTED.test(v.Locale||'')).map(v=>({name:v.ShortName,locale:v.Locale,gender:v.Gender}));
         if(found.length){ list = found; pref.set('edgeVoices',JSON.stringify(found)) }
@@ -57,38 +63,65 @@ const EdgeTTS = (()=>{
   const chosen = lang => { const v = pref.get('voice.'+lang,''); return v.startsWith('edge:') ? v.slice(5) : '' };
 
   /* ---- una petición: texto → audio MP3 ---- */
-  async function synth(text,voice){
-    const gec = await secMsGec();
-    const url = `${CFG.wss}?TrustedClientToken=${CFG.key}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${CFG.gecVersion}&ConnectionId=${uuid()}`;
-    const pct = Math.round((Number(pref.get('rate','0.85'))-1)*100);
-    const locale = voice.split('-').slice(0,2).join('-');
-    const stamp = new Date().toISOString();
-    const config = `X-Timestamp:${stamp}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n`+
-      '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n';
-    const ssml = `X-RequestId:${uuid()}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${stamp}\r\nPath:ssml\r\n\r\n`+
-      `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${locale}'><voice name='${voice}'>`+
-      `<prosody pitch='+0Hz' rate='${pct>=0?'+':''}${pct}%' volume='+0%'>${esc(text)}</prosody></voice></speak>`;
-    return new Promise((ok,fail)=>{
-      const parts = []; let ended = false, over = false;
-      let ws;
-      const finish = err => {
+  function once(text,voice){
+    return new Promise(async (ok,fail)=>{
+      const parts = []; let over = false, ws, timer;
+      const finish = (fn,arg) => {
         if(over) return; over = true; clearTimeout(timer);
-        try{ ws.close() }catch{}
-        err ? fail(err) : ok(new Blob(parts,{type:'audio/mpeg'}));
+        try{ ws && ws.close() }catch{}
+        fn(arg);
       };
-      const timer = setTimeout(()=>finish(new Error('El servicio tardó demasiado en responder.')),25000);
-      try{ ws = new WebSocket(url) }catch(e){ return finish(new Error('No se pudo abrir la conexión.')) }
-      ws.binaryType = 'arraybuffer';
-      ws.onopen = ()=>{ ws.send(config); ws.send(ssml) };
-      ws.onmessage = e=>{
-        if(typeof e.data==='string'){ if(/Path:turn\.end/.test(e.data)){ ended = true; finish() } return }
-        const size = new DataView(e.data).getUint16(0);              /* los 2 primeros bytes: largo de la cabecera */
-        const head = new TextDecoder().decode(e.data.slice(2,2+size));
-        if(/Path:audio/.test(head) && e.data.byteLength>2+size) parts.push(e.data.slice(2+size));
-      };
-      ws.onerror = ()=>finish(new Error('No se pudo conectar. Revisa internet y que la hora del teléfono sea automática.'));
-      ws.onclose = ()=>{ if(!ended) finish(new Error('El servicio cerró la conexión (puede rechazar este navegador o el código).')) };
+      const arm = ()=>{ clearTimeout(timer); timer = setTimeout(()=>finish(fail,new Error('El servicio tardó demasiado en responder.')),30000) };
+      try{
+        const id = uuid();
+        const params = await auth({ConnectionId:id});
+        const pct = Math.round((Number(pref.get('rate','0.85'))-1)*100);
+        const ts = new Date().toString();
+        const locale = voice.split('-').slice(0,2).join('-');
+        const config = `X-Timestamp: ${ts}\r\nContent-Type: application/json; charset=utf-8\r\nPath: speech.config\r\n\r\n`+
+          JSON.stringify({context:{synthesis:{audio:{metadataoptions:{sentenceBoundaryEnabled:false,wordBoundaryEnabled:true},
+            outputFormat:'audio-24khz-48kbitrate-mono-mp3'}}}});
+        const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${locale}'>`+
+          `<voice name='${voice}'><prosody pitch='+0Hz' rate='${pct>=0?'+':''}${pct}%' volume='+0%'>${esc(text)}</prosody></voice></speak>`;
+        const ssmlMsg = `X-RequestId: ${id}\r\nContent-Type: application/ssml+xml\r\nX-Timestamp: ${ts}\r\nPath: ssml\r\n\r\n${ssml}`;
+        ws = new WebSocket(`${CFG.wss}?${params}`);
+        ws.binaryType = 'arraybuffer';
+        arm();
+        ws.onopen = ()=>{ ws.send(config); ws.send(ssmlMsg) };
+        ws.onmessage = ev=>{
+          arm();
+          if(typeof ev.data==='string'){
+            if(/Path:\s*turn\.end/.test(ev.data))
+              parts.length ? finish(ok,new Blob(parts,{type:'audio/mpeg'})) : finish(fail,new Error('No llegó audio.'));
+          }else{
+            const size = new DataView(ev.data).getUint16(0);   /* los 2 primeros bytes: largo de la cabecera */
+            if(ev.data.byteLength>size+2) parts.push(ev.data.slice(2+size));
+          }
+        };
+        ws.onerror = ()=>finish(fail,new Error('El servicio rechazó la conexión. Si pasa siempre, avísame.'));
+        ws.onclose = ()=>finish(fail,new Error('La conexión se cerró antes de recibir el audio.'));
+      }catch(e){ finish(fail,e) }
     });
+  }
+  /* El servicio rechaza ráfagas: una conexión a la vez, pausa entre ellas y reintentos */
+  const RETRIES = 4, MIN_GAP = 350;
+  let lastStart = 0, busy = Promise.resolve();
+  function synth(text,voice,cancelled){
+    const task = async ()=>{
+      let last;
+      for(let n=0;n<=RETRIES;n++){
+        if(cancelled()) throw new Error('cancelado');
+        const wait = lastStart+MIN_GAP-Date.now();
+        if(wait>0) await sleep(wait);
+        lastStart = Date.now();
+        try{ return await once(text,voice) }
+        catch(e){ last = e; if(n<RETRIES) await sleep(800*2**n+Math.random()*300) }
+      }
+      throw last;
+    };
+    const result = busy.then(task);
+    busy = result.catch(()=>{});
+    return result;
   }
 
   /* ---- reproducción ---- */
@@ -124,9 +157,9 @@ const EdgeTTS = (()=>{
   async function read(voice,items,hooks){
     stop();
     const mine = run;
-    const queue = items.flatMap(item=>chunks(item.text).map((text,i,all)=>({item,text,last:i===all.length-1})));
+    const queue = items.flatMap(item=>chunks(item.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,' ')).map((text,i,all)=>({item,text,last:i===all.length-1})));
     const jobs = [];
-    const job = i => jobs[i] ||= (queue[i] ? synth(queue[i].text,voice) : null);
+    const job = i => jobs[i] ||= (queue[i] ? synth(queue[i].text,voice,()=>mine!==run) : null);
     try{
       for(let i=0;i<queue.length;i++){
         const blob = await job(i);
@@ -139,7 +172,7 @@ const EdgeTTS = (()=>{
       }
       hooks.done?.();
     }catch(err){
-      if(mine===run) hooks.error?.(err.message||String(err));
+      if(mine===run && err.message!=='cancelado') hooks.error?.(err.message||String(err));
     }
   }
   return {isEdge,load,voices,label,chosen,read,stop};
