@@ -209,7 +209,8 @@ const Listen = (()=>{
     };
     delBtn.onclick = async()=>{
       if(!confirm('¿Borrar el audio guardado de este cuento (todos los idiomas)? Podrás generarlo otra vez.')) return;
-      await AudioStore.removeStory(story.id); refresh();
+      await AudioStore.removeStory(story.id);
+      document.dispatchEvent(new CustomEvent('audio-saved',{detail:{storyId:story.id}})); refresh();
     };
     Promise.resolve().then(refresh);
     return box;

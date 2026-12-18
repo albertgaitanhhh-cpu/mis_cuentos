@@ -94,6 +94,8 @@ dialog.lock[open]{display:flex;flex-direction:column;align-items:center;justify-
 .pad circle{fill:var(--soft)}.pad circle.on{fill:var(--acc)}
 .pad polyline{fill:none;stroke:var(--acc);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;opacity:.6}
 .line{position:relative}
+.main.saved::after{content:' 💾';font-size:.55em;opacity:.55;white-space:nowrap}
+.block.here{outline:2px solid color-mix(in srgb,var(--acc) 55%,transparent);outline-offset:4px;border-radius:6px}
 .w.active{background:color-mix(in srgb,#d9a441 40%,transparent);border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .touch-word .w,.touch-sen .w,.touch-par p.main{cursor:pointer}
 .audiobox{display:grid;gap:8px}.audiobox button{width:100%}.audiobox .muted{margin:0;font-size:.9em}
@@ -427,6 +429,7 @@ function resume(id){
 }
 
 /* ---------- lectura ---------- */
+let editTarget = '';
 async function showReader(id,token){
   const s = await getOne(id);
   if(token!==renderToken) return;
@@ -445,6 +448,14 @@ async function showReader(id,token){
     if(app.querySelector('.line.pinned')) return showPin();
     const same = keep && app.querySelector(`.line[data-block="${keep.id}"]`);
     if(same) scrollTo(0,same.getBoundingClientRect().top+scrollY-keep.top);
+  }
+  /* abre el editor en el mismo idioma y en el párrafo que se está leyendo */
+  function editHere(id,lang){
+    const lines = [...app.querySelectorAll('.line')];
+    const now = !$('player').hidden && lines.find(n=>n.dataset.block===playing?.block);
+    const at = now || lines.find(n=>n.getBoundingClientRect().bottom>90);
+    pref.set('editLang',lang); editTarget = at ? at.dataset.block : '';
+    go('editar',id);
   }
   function drawRail(sheet){
     const rail = $('rail'), pin = $('pinbtn');
@@ -471,7 +482,7 @@ async function showReader(id,token){
       button('🔊¶','Escuchar solo el párrafo fijado',()=>playParagraph(main)),
       button('A+','Letra más grande',()=>resize(1)),
       button('A−','Letra más pequeña',()=>resize(-1)),
-      button('✎','Editar',()=>go('editar',id)),
+      button('✎','Editar este párrafo',()=>editHere(id,main)),
       shown.length ? button('📷','Ver imágenes',()=>openViewer(shown,0)) : '',
       button('⋯','Más opciones',()=>openPanel('tools')));
     rail.classList.toggle('closed',!open); rail.hidden = false;
@@ -544,6 +555,17 @@ async function showReader(id,token){
       if(touch==='off' && !String(getSelection())) pair.classList.toggle('open');
     });
     sheet.addEventListener('click',e=>tapText(e,main,id));
+    const markSaved = async()=>{
+      if(!sheet.isConnected) return document.removeEventListener('audio-saved',markSaved);
+      try{
+        const have = new Set((await AudioStore.forStory(id)).filter(r=>r.lang===main).map(r=>r.blockId+'|'+r.hash));
+        sheet.querySelectorAll('.line').forEach(n=>{
+          const p = n.querySelector('p.main:not(.muted)'); if(!p) return;
+          p.classList.toggle('saved',have.has(n.dataset.block+'|'+AudioStore.hash(p.textContent.trim())));
+        });
+      }catch{}
+    };
+    document.addEventListener('audio-saved',markSaved); markSaved();
     AudioStore.prune(s).catch(()=>{});
   }
   paint();
@@ -846,6 +868,13 @@ async function showEditor(id,token){
     drawCover(); drawBlocks();
   }
   paint();
+  if(editTarget){
+    const box = list.querySelector(`[data-id="${editTarget}"]`); editTarget = '';
+    if(box) requestAnimationFrame(()=>{
+      scrollTo(0,box.getBoundingClientRect().top+scrollY-innerHeight*0.2);
+      box.classList.add('here'); box.querySelector('textarea')?.focus({preventScroll:true});
+    });
+  }
 }
 
 /* ---------- copiar todo ---------- */
